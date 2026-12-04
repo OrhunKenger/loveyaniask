@@ -3,38 +3,57 @@
 //  Loveyaniask
 //
 //  Uygulamanın renk paleti tek yerden yönetilir.
-//  Tema: KOYU · romantik · fütüristik — gece moru-siyahı zemin,
-//  gül→magenta aksan, soft altın vurgu. (Kütüphane vitrininin diliyle aynı.)
+//  Tema: GÜN BATIMI — koyu erik zemin, mercan → şeftali → kayısı aksan,
+//  krem metin, polaroid kâğıdı. (Onaylı HTML taslaklarıyla aynı değerler:
+//  01 Projeler/loveyaniask/taslaklar/*.html)
 //
 
 import SwiftUI
 
 enum AppColors {
-    // MARK: - Aksan (gül → magenta-mor)
-    /// Ana vurgu — gül.
-    static let primary = Color(hex: "FF6FA5")
-    /// İkincil vurgu — magenta-mor (gradyanlar için).
-    static let secondary = Color(hex: "B5479B")
-    /// Zarif altın vurgu — ince ayraç/detaylar.
-    static let gold = Color(hex: "E7C089")
+    // MARK: - Gün batımı aksanları
+    static let coral = Color(hex: "FF6F7D")
+    static let peach = Color(hex: "FF9F7A")
+    static let apricot = Color(hex: "FFC98B")
+    /// Şevval tarafının vurgu rengi (oyun skorları vb.).
+    static let lilac = Color(hex: "C58BD8")
 
     // MARK: - Koyu zeminler
-    /// Ekran arka planı — gece moru-siyahı.
-    static let background = Color(hex: "0C0A14")
-    /// Biraz yükseltilmiş zemin.
-    static let backgroundElevated = Color(hex: "141026")
-    /// Kart / yüzey tabanı (koyu).
-    static let surface = Color(hex: "191430")
+    static let plum = Color(hex: "1B1020")
+    static let rose = Color(hex: "7A2F4F")
+    static let violet = Color(hex: "43224F")
 
-    // MARK: - Cam yüzey (koyu üstüne beyaz overlay — ucuz "glass", canlı blur YOK)
-    static let glassFill = Color.white.opacity(0.06)
-    static let glassStroke = Color.white.opacity(0.12)
+    // MARK: - Kâğıt (polaroid, bilet) ve üstündeki mürekkep
+    static let paper = Color(hex: "FDF6EF")
+    static let ink = Color(hex: "3A1426")
+    static let inkSoft = Color(hex: "9A5A6C")
+
+    // MARK: - Eski adlar (uygulamanın geri kalanı bunları kullanıyor)
+    /// Ana vurgu — mercan.
+    static let primary = coral
+    /// İkincil vurgu — gül (gradyanlar için).
+    static let secondary = rose
+    /// Zarif vurgu — kayısı.
+    static let gold = apricot
+
+    /// Ekran arka planı — erik.
+    static let background = plum
+    /// Biraz yükseltilmiş zemin.
+    static let backgroundElevated = Color(hex: "24152B")
+    /// Kart / yüzey tabanı (koyu).
+    static let surface = Color(hex: "2A1A30")
+
+    // MARK: - Cam yüzey (krem overlay)
+    static let glassFill = Color(.sRGB, red: 1, green: 245 / 255, blue: 238 / 255, opacity: 0.07)
+    static let glassStroke = Color(.sRGB, red: 1, green: 245 / 255, blue: 238 / 255, opacity: 0.14)
 
     // MARK: - Metin
-    /// Ana metin — neredeyse beyaz.
-    static let textPrimary = Color(hex: "F3EFF7")
-    /// İkincil / soluk metin — mat lavanta-gri.
-    static let textSecondary = Color(hex: "9C93B0")
+    /// Ana metin — krem.
+    static let textPrimary = Color(hex: "FFF5EE")
+    /// İkincil metin — %62 krem.
+    static let textSecondary = Color(.sRGB, red: 1, green: 245 / 255, blue: 238 / 255, opacity: 0.62)
+    /// Üçüncül / en soluk metin — %38 krem.
+    static let textTertiary = Color(.sRGB, red: 1, green: 245 / 255, blue: 238 / 255, opacity: 0.38)
 
     // MARK: - Regl takvimi renkleri (koyuya uyarlı)
     static let period = Color(hex: "E86A8A")
@@ -42,14 +61,22 @@ enum AppColors {
     static let ovulation = Color(hex: "7E6BF0")
 
     // MARK: - Gradyanlar
-    /// Gül → magenta aksan gradyanı (buton, sayaç, vurgular).
-    static var accentGradient: LinearGradient {
-        LinearGradient(colors: [primary, secondary],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// Gün batımı: mercan → şeftali → kayısı (buton, sayaç, vurgular).
+    static var sunsetGradient: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: coral, location: 0),
+                .init(color: peach, location: 0.55),
+                .init(color: apricot, location: 1)
+            ],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
     }
-    /// Ekran arka plan gradyanı (gece moru → siyah).
+    /// Eski ad — artık gün batımı gradyanı.
+    static var accentGradient: LinearGradient { sunsetGradient }
+    /// Ekran arka plan gradyanı (erik → koyu).
     static var backgroundGradient: LinearGradient {
-        LinearGradient(colors: [Color(hex: "1B1030"), Color(hex: "0C0A14"), Color(hex: "060410")],
+        LinearGradient(colors: [Color(hex: "22132A"), plum, Color(hex: "120A16")],
                        startPoint: .top, endPoint: .bottom)
     }
 }

@@ -50,8 +50,9 @@ struct MemoryJarSection: View {
                 .foregroundStyle(statusColor)
                 .padding(.horizontal, AppSpacing.sm)
                 .padding(.vertical, 3)
-                .background(AppColors.surface.opacity(0.85))
+                .background(AppColors.plum.opacity(0.85))
                 .clipShape(Capsule())
+                .overlay(Capsule().stroke(AppColors.glassStroke, lineWidth: 1))
                 .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
 
             MemoryJarView(count: viewModel.count, isReady: viewModel.isReady, scale: 0.42)
@@ -108,7 +109,8 @@ struct MemoryJarSection: View {
     // MARK: - Konum yardımcıları
 
     private func defaultCenter(_ geo: GeometryProxy) -> CGPoint {
-        CGPoint(x: geo.size.width / 2, y: geo.size.height * 0.72)
+        // Taslaktaki gibi sağ alt köşe (sekme çubuğunun hemen üstü).
+        CGPoint(x: geo.size.width - 70, y: geo.size.height - 90)
     }
 
     private func clamp(_ point: CGPoint, in size: CGSize) -> CGPoint {
@@ -153,6 +155,6 @@ struct MemoryJarSection: View {
     }
 
     private var statusColor: Color {
-        viewModel.state == .collecting ? AppColors.textSecondary : AppColors.primary
+        viewModel.state == .collecting ? AppColors.apricot : AppColors.coral
     }
 }

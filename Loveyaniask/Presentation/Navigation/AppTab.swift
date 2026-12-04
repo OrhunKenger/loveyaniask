@@ -2,39 +2,39 @@
 //  AppTab.swift
 //  Loveyaniask
 //
-//  Alt bardaki sekmeler. Sıra: Ruh Hali · Ana Sayfa · Gittiğimiz.
-//  Yeni sekme eklemek için buraya bir case eklemek yeterli.
-//
-//  NOT: "Gitmek İstediğimiz" (wishlist) sekmesi buradan kaldırıldı.
-//  Wishlist verisi hâlâ Firebase'de duruyor (PlacesViewModel üzerinden,
-//  PlacesView ile paylaşılan aynı repository) — sadece ayrı bir sekme olarak
-//  gösterilmiyor. Haritanın olduğu (Gittiğimiz) sayfa güncellenince oraya taşınacak.
+//  Alt bardaki sekmeler, soldan sağa: Arşiv · Kütüphane · Ana Sayfa · Oyunlar · Harita.
+//  Alt bar Apple'ın kendi Liquid Glass TabView'ı (iOS 26); özel bar kaldırıldı.
 //
 
 import Foundation
 
-enum AppTab: Int, CaseIterable, Identifiable {
+enum AppTab: Int, CaseIterable, Identifiable, Hashable {
+    case archive
     case library
     case home
+    case games
     case places
 
     var id: Int { rawValue }
 
-    /// Seçili değilken gösterilen ikon.
-    var icon: String {
+    var title: String {
         switch self {
-        case .library: return "books.vertical"
-        case .home: return "house"
-        case .places: return "map"
+        case .archive: return "Arşiv"
+        case .library: return "Kütüphane"
+        case .home: return "Ana Sayfa"
+        case .games: return "Oyunlar"
+        case .places: return "Harita"
         }
     }
 
-    /// Seçiliyken gösterilen (dolu) ikon.
-    var selectedIcon: String {
+    /// SF Symbol — sistem seçiliyken dolu sürümünü kendisi kullanır.
+    var systemImage: String {
         switch self {
-        case .library: return "books.vertical.fill"
-        case .home: return "house.fill"
-        case .places: return "map.fill"
+        case .archive: return "photo.stack"
+        case .library: return "books.vertical"
+        case .home: return "heart"
+        case .games: return "gamecontroller"
+        case .places: return "map"
         }
     }
 }

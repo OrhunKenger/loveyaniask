@@ -2,10 +2,9 @@
 //  MoodHomeSection.swift
 //  Loveyaniask
 //
-//  Ana sayfada bugünün ruh hali kartı: emoji + isimli çiplere TEK DOKUNUŞLA
-//  kendi halini seç, partnerinkini gör. Çipler sarmalı ızgarada dizilir;
-//  hepsi tek bakışta görünür, ismi okumak için ekstra menü/sheet gerekmez.
-//  Takvim ikonuna dokununca tam aylık takvim açılır.
+//  Ana sayfada bugünün ruh hali: iki yarım kart (Sen · partner) + altta yana
+//  kayan çipler. Çipe dokununca emoji zıplayarak değişir, kalpler fışkırır.
+//  "Takvim" tam aylık ruh hali takvimini açar.
 //
 
 import SwiftUI
@@ -13,75 +12,67 @@ import SwiftUI
 struct MoodHomeSection: View {
     @Bindable var viewModel: MoodViewModel
     @State private var showingCalendar = false
-
-    /// Çip ızgarasının kendi içinde kaydırıldığı en fazla yükseklik (yaklaşık 4 satır).
-    private let maxGridHeight: CGFloat = 170
-    /// Izgaranın doğal yüksekliği (az duyguda boşuna yer kaplamamak için).
-    @State private var gridHeight: CGFloat = 0
+    @State private var popTrigger = 0
+    @State private var burst = 0
 
     private var today: Date { Date() }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack {
-                Text("Bugün nasıl hissediyorsun?")
-                    .font(AppTypography.cardTitle)
-                    .foregroundStyle(AppColors.textPrimary)
-                Spacer()
-                Button {
-                    showingCalendar = true
-                } label: {
-                    Image(systemName: "calendar")
-                        .font(.title3)
-                        .foregroundStyle(AppColors.primary)
-                }
+        let myMood = viewModel.mood(for: today, partner: .me)
+        let partnerMood = viewModel.mood(for: today, partner: .partner)
+
+        VStack(alignment: .leading, spacing: 0) {
+            SunsetSectionHeader(title: "Ruh Hali", trailing: "Takvim") {
+                showingCalendar = true
             }
 
-            // Emoji + isimli çipler — sarmalı ızgara, kendi içinde kaydırılır
-            ScrollView(.vertical, showsIndicators: true) {
-                FlowLayout(spacing: AppSpacing.sm, lineSpacing: AppSpacing.sm) {
-                    ForEach(Mood.displayOrder) { mood in
-                        let selected = viewModel.mood(for: today, partner: .me) == mood
-                        moodChip(mood, selected: selected, tint: Self.valenceColor(for: mood))
-                            .onTapGesture {
-                                withAnimation(.snappy(duration: 0.2)) {
-                                    viewModel.setMood(date: today, partner: .me, mood: mood)
-                                }
+            VStack(spacing: 14) {
+                HStack(spacing: 12) {
+                    whoCell(
+                        emoji: myMood?.emoji ?? "🫥",
+                        name: "Sen",
+                        label: myMood?.label ?? "Seçmedin",
+                        highlighted: true
+                    )
+                    .keyframeAnimator(initialValue: CGFloat(1), trigger: popTrigger) { content, scale in
+                        content.scaleEffect(scale)
+                    } keyframes: { _ in
+                        KeyframeTrack {
+                            SpringKeyframe(0.6, duration: 0.12)
+                            SpringKeyframe(1.12, duration: 0.22)
+                            SpringKeyframe(1.0, duration: 0.25)
+                        }
+                    }
+                    .heartBurst(trigger: burst)
+
+                    whoCell(
+                        emoji: partnerMood?.emoji ?? "🫥",
+                        name: viewModel.partnerLabel,
+                        label: partnerMood?.label ?? "Henüz paylaşmadı",
+                        highlighted: false
+                    )
+                }
+
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Mood.displayOrder) { mood in
+                                chip(mood, selected: myMood == mood)
+                                    .id(mood)
                             }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                    }
+                    .padding(.horizontal, -16)
+                    .onAppear {
+                        if let myMood { proxy.scrollTo(myMood, anchor: .center) }
                     }
                 }
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear
-                            .preference(key: MoodGridHeightKey.self, value: proxy.size.height)
-                    }
-                )
             }
-            .frame(height: min(gridHeight, maxGridHeight))
-            .scrollDisabled(gridHeight <= maxGridHeight)
-            .onPreferenceChange(MoodGridHeightKey.self) { gridHeight = $0 }
-
-            // Partnerin bugünü
-            HStack(spacing: 8) {
-                Text("\(viewModel.title(for: .partner)):")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppColors.textSecondary)
-                if let mood = viewModel.mood(for: today, partner: .partner) {
-                    HStack(spacing: 4) {
-                        EmojiIcon(emoji: mood.emoji, size: 18)
-                        Text(mood.label)
-                            .font(.subheadline)
-                            .foregroundStyle(AppColors.textPrimary)
-                    }
-                } else {
-                    Text("henüz paylaşmadı 🫥")
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.textSecondary)
-                }
-                Spacer()
-            }
+            .sunsetCard()
+            .padding(.bottom, 22)
         }
-        .glassCard(cornerRadius: 20, padding: AppSpacing.lg)
         .sheet(isPresented: $showingCalendar) {
             NavigationStack {
                 MoodView(viewModel: viewModel)
@@ -96,94 +87,71 @@ struct MoodHomeSection: View {
         }
     }
 
-    private func moodChip(_ mood: Mood, selected: Bool, tint: Color) -> some View {
-        HStack(spacing: 5) {
-            EmojiIcon(emoji: mood.emoji, size: 17)
-            Text(mood.label)
-                .font(.subheadline.weight(selected ? .semibold : .regular))
-                .foregroundStyle(selected ? AppColors.textPrimary : AppColors.textSecondary)
+    private func whoCell(emoji: String, name: String, label: String, highlighted: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return VStack(spacing: 0) {
+            Text(emoji)
+                .font(.system(size: 46))
+            Text(name)
+                .font(.system(size: 13))
+                .foregroundStyle(AppColors.textSecondary)
+                .padding(.top, 6)
+            Text(label)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(AppColors.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 2)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            Capsule().fill(tint.opacity(selected ? 0.32 : 0.14))
-        )
-        .overlay(
-            Capsule().stroke(tint.opacity(selected ? 1 : 0.4), lineWidth: selected ? 2 : 1)
-        )
-        .contentShape(Capsule())
-    }
-
-    /// Duyguyu, akış sırasındaki konumuna göre sıcaktan (mutlu) soğuğa (zor)
-    /// bir renk skalasında konumlandırır — 47 seçenek arasında göz, tek düz
-    /// bulut yerine bir "sıcaklık akışı" takip ederek tarar.
-    private static func valenceColor(for mood: Mood) -> Color {
-        let order = Mood.displayOrder
-        guard let index = order.firstIndex(of: mood), order.count > 1 else { return AppColors.primary }
-        let t = Double(index) / Double(order.count - 1)
-        let warm = (r: 255.0, g: 111.0, b: 165.0)   // AppColors.primary — gül
-        let cool = (r: 127.0, g: 160.0, b: 216.0)   // soğuk mavi
-        let r = warm.r + (cool.r - warm.r) * t
-        let g = warm.g + (cool.g - warm.g) * t
-        let b = warm.b + (cool.b - warm.b) * t
-        return Color(.sRGB, red: r / 255, green: g / 255, blue: b / 255, opacity: 1)
-    }
-}
-
-/// Mood çip ızgarasının doğal yüksekliğini ölçmek için.
-private struct MoodGridHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-/// Basit sarmalı (flow) yerleşim: çipler satıra sığmayınca alt satıra sarar.
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 8
-    var lineSpacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var rows: [[LayoutSubviews.Element]] = [[]]
-        var rowWidth: CGFloat = 0
-        var totalHeight: CGFloat = 0
-        var rowHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            let needed = rowWidth == 0 ? size.width : rowWidth + spacing + size.width
-            if needed > maxWidth, rowWidth > 0 {
-                totalHeight += rowHeight + lineSpacing
-                rows.append([subview])
-                rowWidth = size.width
-                rowHeight = size.height
+        .background {
+            if highlighted {
+                shape.fill(
+                    LinearGradient(
+                        colors: [AppColors.coral.opacity(0.22), AppColors.peach.opacity(0.08)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                )
             } else {
-                rows[rows.count - 1].append(subview)
-                rowWidth = needed
-                rowHeight = max(rowHeight, size.height)
+                shape.fill(AppColors.textPrimary.opacity(0.05))
             }
         }
-        totalHeight += rowHeight
-        return CGSize(width: maxWidth == .infinity ? rowWidth : maxWidth, height: totalHeight)
+        .overlay(shape.stroke(AppColors.textPrimary.opacity(0.08), lineWidth: 1))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
-        let maxWidth = bounds.width
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > bounds.minX + maxWidth, x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight + lineSpacing
-                rowHeight = 0
+    private func chip(_ mood: Mood, selected: Bool) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
+                viewModel.setMood(date: today, partner: .me, mood: mood)
             }
-            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
+            popTrigger += 1
+            burst += 1
+        } label: {
+            HStack(spacing: 6) {
+                Text(mood.emoji)
+                Text(mood.label)
+                    .fontWeight(selected ? .bold : .regular)
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(selected ? AppColors.ink : AppColors.textPrimary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(AppColors.sunsetGradient)
+                        .shadow(color: AppColors.coral.opacity(0.4), radius: 9, y: 6)
+                } else {
+                    Capsule().fill(AppColors.textPrimary.opacity(0.06))
+                }
+            }
+            .overlay(
+                Capsule().stroke(selected ? Color.clear : AppColors.textPrimary.opacity(0.1), lineWidth: 1)
+            )
         }
+        .buttonStyle(PressableButtonStyle())
     }
 }

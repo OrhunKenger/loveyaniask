@@ -2,7 +2,7 @@
 //  SpecialDayDetailSheet.swift
 //  Loveyaniask
 //
-//  Baloncuğa dokununca açılan küçük detay sheet'i: kaç gün kaldığını gösterir.
+//  Polaroide dokununca açılan küçük detay: kaç gün kaldığı ve tarihi.
 //
 
 import SwiftUI
@@ -17,19 +17,20 @@ struct SpecialDayDetailSheet: View {
             EmojiIcon(emoji: day.emoji, size: 56)
 
             Text(day.title)
-                .font(.title3.bold())
+                .font(.handwritten(30))
                 .foregroundStyle(AppColors.textPrimary)
 
             Text(daysRemaining == 0 ? "Bugün! 🎉" : "\(daysRemaining) gün kaldı")
-                .font(.system(size: 38, weight: .bold, design: .rounded))
-                .foregroundStyle(AppColors.primary)
+                .font(.system(size: 38, weight: .heavy, design: .rounded))
+                .foregroundStyle(AppColors.sunsetGradient)
 
             Text(dateText)
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textSecondary)
         }
         .padding(AppSpacing.xl)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppColors.plum)
         .presentationDetents([.height(300)])
         .presentationDragIndicator(.visible)
     }

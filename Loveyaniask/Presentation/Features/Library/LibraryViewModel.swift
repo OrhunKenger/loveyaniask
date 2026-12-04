@@ -63,6 +63,31 @@ final class LibraryViewModel {
 
     var isEmptyForSelectedKind: Bool { itemsForSelectedKind.isEmpty }
 
+    // MARK: - Raflar (yeni tasarım: Hepsi / Film / Dizi / Kitap)
+
+    /// Raf filtresi; nil = Hepsi.
+    var filter: LibraryKind? = nil
+
+    /// Filtreye uyan, verilen durumdaki öğeler (en yeni önce).
+    func shelfItems(status: LibraryStatus) -> [LibraryItem] {
+        items.filter { $0.status == status && (filter == nil || $0.kind == filter) }
+    }
+
+    var isEmptyForFilter: Bool {
+        !items.contains { filter == nil || $0.kind == filter }
+    }
+
+    /// "Bu akşam ne izlesek?" çarkı: sıradaki, posterli film/diziler (en fazla 12).
+    var tonightPool: [LibraryItem] {
+        Array(items.filter { $0.status == .want && $0.kind != .kitap && ($0.posterURL?.isEmpty == false) }.prefix(12))
+    }
+
+    /// + butonu: ekleme ekranı açık filtrenin türüyle başlasın.
+    func startAdd() {
+        selectedKind = filter ?? .film
+        showingAdd = true
+    }
+
     // MARK: - Arama
 
     @MainActor

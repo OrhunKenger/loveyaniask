@@ -28,7 +28,7 @@ struct PrimaryButton: View {
         Button(action: action) {
             HStack(spacing: AppSpacing.sm) {
                 if isLoading {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(AppColors.ink)
                 } else {
                     if let systemImage {
                         Image(systemName: systemImage)
@@ -36,7 +36,7 @@ struct PrimaryButton: View {
                     Text(title).font(.headline)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(AppColors.ink)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .accentGradientBackground(cornerRadius: 16)

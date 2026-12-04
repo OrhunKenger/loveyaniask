@@ -106,4 +106,59 @@ final class PlansViewModel {
     func authorName(for plan: Plan) -> String {
         (UserProfile(rawValue: plan.authorKey) ?? .orhun).firstName
     }
+
+    // MARK: - Tarih karosu (yeni tasarım)
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "tr_TR")
+        f.dateFormat = "d"
+        return f
+    }()
+    private static let monthFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "tr_TR")
+        f.dateFormat = "MMM"
+        return f
+    }()
+    private static let weekdayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "tr_TR")
+        f.dateFormat = "EEEE"
+        return f
+    }()
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "tr_TR")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    /// Karodaki gün numarası (örn. "6").
+    func dayNumber(for plan: Plan) -> String { Self.dayFormatter.string(from: plan.date) }
+
+    /// Karodaki kısa ay (örn. "Ara").
+    func monthShort(for plan: Plan) -> String {
+        Self.monthFormatter.string(from: plan.date).replacingOccurrences(of: ".", with: "")
+    }
+
+    /// "Cumartesi · 20:30" (bugün/yarın için "Bugün · 20:30").
+    func whenText(for plan: Plan) -> String {
+        let days = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: Date()),
+            to: calendar.startOfDay(for: plan.date)
+        ).day ?? 0
+        let dayText: String
+        switch days {
+        case ...0: dayText = "Bugün"
+        case 1: dayText = "Yarın"
+        default: dayText = Self.weekdayFormatter.string(from: plan.date)
+        }
+        return "\(dayText) · \(Self.timeFormatter.string(from: plan.date))"
+    }
+
+    func authorInitials(for plan: Plan) -> String {
+        (UserProfile(rawValue: plan.authorKey) ?? .orhun).initials
+    }
 }
