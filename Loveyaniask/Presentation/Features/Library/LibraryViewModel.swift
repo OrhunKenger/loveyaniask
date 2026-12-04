@@ -28,7 +28,6 @@ final class LibraryViewModel {
     private let deleteUseCase: DeleteLibraryItemUseCase
     private let searchService: LibrarySearch
     private let pushSender: PushNotificationSender
-    private let kenCompanion: KenCompanion
 
     init(
         currentUser: UserProfile,
@@ -37,8 +36,7 @@ final class LibraryViewModel {
         update: UpdateLibraryItemUseCase,
         delete: DeleteLibraryItemUseCase,
         search: LibrarySearch,
-        pushSender: PushNotificationSender,
-        kenCompanion: KenCompanion
+        pushSender: PushNotificationSender
     ) {
         self.currentUser = currentUser
         self.observeUseCase = observe
@@ -47,7 +45,6 @@ final class LibraryViewModel {
         self.deleteUseCase = delete
         self.searchService = search
         self.pushSender = pushSender
-        self.kenCompanion = kenCompanion
         observe.execute { [weak self] items in
             self?.items = items.sorted { $0.addedAt > $1.addedAt }
         }
@@ -111,9 +108,6 @@ final class LibraryViewModel {
         updated.status = status
         updateUseCase.execute(updated)
         if selectedItem?.id == item.id { selectedItem = updated }
-        if status == .done, item.status != .done {
-            kenCompanion.celebrateEvent()
-        }
     }
 
     func setMyRating(_ item: LibraryItem, rating: Int) {
@@ -127,7 +121,6 @@ final class LibraryViewModel {
             body: "\(item.title) — sen de puanla",
             dedupeKey: "rating.library.\(currentUser.rawValue)"
         )
-        kenCompanion.celebrateEvent()
     }
 
     func delete(_ item: LibraryItem) {

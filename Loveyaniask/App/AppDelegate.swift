@@ -2,30 +2,19 @@
 //  AppDelegate.swift
 //  Loveyaniask
 //
-//  Push bildirimleri (FCM) için köprü: APNs token'ı Firebase'e iletir, FCM
-//  token'ı alıp giriş yapmış kullanıcının altına kaydeder (users/{key}/fcmToken)
-//  — böylece partnerin cihazına push göndermek isteyen sunucu tarafı,
-//  "kime gönderecek" bilgisini oradan bulur.
-//
-//  NOT: Xcode projesine "FirebaseMessaging" SPM ürününün eklenmesi gerekiyor.
+//  Push bildirimleri için köprü: Apple'dan gelen APNs token'ını Supabase'e
+//  (push_tokens) kaydettirir. Partnere bildirim gönderen send-push fonksiyonu
+//  "hangi cihaza" bilgisini oradan bulur.
 //
 
 import UIKit
-import FirebaseCore
-import FirebaseMessaging
-import FirebaseDatabase
+import UserNotifications
 
-final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, MessagingDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        // Normalde LoveyaniaskApp.init() içinde yapılandırılmış oluyor (bağımlılıklar
-        // Firebase'e daha erken dokunduğu için); burası sadece emniyet kemeri.
-        if FirebaseApp.app() == nil {
-            FirebaseApp.configure()
-        }
-        Messaging.messaging().delegate = self
         UNUserNotificationCenter.current().delegate = self
         application.registerForRemoteNotifications()
         return true
@@ -35,12 +24,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
-        Messaging.messaging().apnsToken = deviceToken
+        PushTokenRegistry.shared.didReceive(deviceToken: deviceToken)
     }
 
-    func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
-        guard let fcmToken, let userKey = UserDefaults.standard.string(forKey: "currentUserKey") else { return }
-        Database.database().reference().child("users").child(userKey).child("fcmToken").setValue(fcmToken)
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        print("AppDelegate: APNs kaydı başarısız — \(error.localizedDescription)")
     }
 
     /// Uygulama açıkken push gelirse de banner + ses göster.

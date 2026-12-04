@@ -32,10 +32,8 @@ final class AppViewModels {
     let plans: PlansViewModel
     let jar: JarViewModel
     let mood: MoodViewModel
-    let period: PeriodViewModel
     let places: PlacesViewModel
     let library: LibraryViewModel
-    let akis: AkisViewModel
 
     init(dependencies: AppDependencies, currentUser: UserProfile) {
         home = dependencies.makeHomeViewModel()
@@ -45,9 +43,7 @@ final class AppViewModels {
         plans = dependencies.makePlansViewModel(currentUser: currentUser)
         jar = dependencies.makeJarViewModel(currentUser: currentUser)
         mood = dependencies.makeMoodViewModel(currentUser: currentUser)
-        period = dependencies.makePeriodViewModel()
         places = dependencies.makePlacesViewModel(currentUser: currentUser)
         library = dependencies.makeLibraryViewModel(currentUser: currentUser)
-        akis = dependencies.makeAkisViewModel(currentUser: currentUser)
     }
 }

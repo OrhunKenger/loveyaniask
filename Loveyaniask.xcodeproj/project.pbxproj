@@ -14,6 +14,7 @@
 		A32C2D242FEE990500747DF7 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A32C2D232FEE990500747DF7 /* FirebaseAuth */; };
 		A3D0E1002FF0000100000002 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = A3D0E1002FF0000100000001 /* FirebaseMessaging */; };
 		A3D0E1002FF0000100000004 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = A3D0E1002FF0000100000003 /* FirebaseStorage */; };
+		A3D0E1002FF0000100000012 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = A3D0E1002FF0000100000011 /* Supabase */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +41,7 @@
 				A32BF1652FD45649007AC701 /* FirebaseFirestore in Frameworks */,
 				A3D0E1002FF0000100000002 /* FirebaseMessaging in Frameworks */,
 				A3D0E1002FF0000100000004 /* FirebaseStorage in Frameworks */,
+				A3D0E1002FF0000100000012 /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -97,6 +99,7 @@
 				A32C2D232FEE990500747DF7 /* FirebaseAuth */,
 				A3D0E1002FF0000100000001 /* FirebaseMessaging */,
 				A3D0E1002FF0000100000003 /* FirebaseStorage */,
+				A3D0E1002FF0000100000011 /* Supabase */,
 			);
 			productName = Loveyaniask;
 			productReference = A3F0EAD52FCB89EE00B1B0DC /* Loveyaniask.app */;
@@ -129,6 +132,7 @@
 			packageReferences = (
 				A32BF15F2FD45649007AC701 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				A32BF1662FD4569D007AC701 /* XCRemoteSwiftPackageReference "mapbox-maps-ios" */,
+				A3D0E1002FF0000100000010 /* XCRemoteSwiftPackageReference "supabase-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A3F0EAD62FCB89EE00B1B0DC /* Products */;
@@ -396,6 +400,14 @@
 				minimumVersion = 11.0.0;
 			};
 		};
+		A3D0E1002FF0000100000010 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.55.8;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -433,6 +445,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A32BF15F2FD45649007AC701 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseStorage;
+		};
+		A3D0E1002FF0000100000011 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A3D0E1002FF0000100000010 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

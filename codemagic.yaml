@@ -8,6 +8,8 @@
 #     CERTIFICATE_PRIVATE_KEY  → hesap geneli Apple Distribution private key'i
 #                                (bkz. "ÖNEMLİ — Codemagic iOS İmzalama Anahtarı" notu)
 #     MAPBOX_DOWNLOADS_TOKEN   → sk. ile başlayan Mapbox indirme token'ı
+#     SUPABASE_URL             → https://<proje>.supabase.co
+#     SUPABASE_ANON_KEY        → Supabase anon (public) anahtarı
 #
 # İMZALAMA UYARISI: Apple en fazla 2 dağıtım sertifikasına izin veriyor ve
 # slotlar DOLU. Bu yüzden Codemagic'in otomatik imzalamasını (ios_signing bloğu)
@@ -67,6 +69,19 @@ workflows:
           # pbxproj'daki değeri doğrudan yazıyoruz. Sadece CI'da, geçici.
           sed -i '' "s/CURRENT_PROJECT_VERSION = .*;/CURRENT_PROJECT_VERSION = $BUILD_NUMBER;/g" \
             "$XCODE_PROJECT/project.pbxproj"
+
+      - name: Supabase ayarları
+        script: |
+          set -e
+          # Repo herkese açık: Supabase adresi/anahtarı kodda değil, burada eklenir.
+          # "loveyaniask" grubunda SUPABASE_URL ve SUPABASE_ANON_KEY tanımlı olmalı.
+          : "${SUPABASE_URL:?SUPABASE_URL tanımlı değil}"
+          : "${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY tanımlı değil}"
+          F="Loveyaniask/Data/Services/SupabaseConfig.swift"
+          sed -i '' "s|__SUPABASE_URL__|$SUPABASE_URL|; s|__SUPABASE_ANON_KEY__|$SUPABASE_ANON_KEY|" "$F"
+          if grep -q "__SUPABASE_" "$F"; then
+            echo "SupabaseConfig.swift doldurulamadı"; exit 1
+          fi
 
       - name: İmzalama sertifikası + profil
         script: |

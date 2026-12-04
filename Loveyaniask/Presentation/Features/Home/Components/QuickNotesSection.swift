@@ -13,7 +13,6 @@ import SwiftUI
 
 struct QuickNotesSection: View {
     @Bindable var viewModel: QuickNotesViewModel
-    let kenCompanion: KenCompanion
 
     /// Bölümün alabileceği en fazla yükseklik. Bunu aşınca ana sayfa uzamaz;
     /// kartlar bu alanın içinde kendi kendine kaydırılır. Yazma kartı + 2 not
@@ -50,10 +49,6 @@ struct QuickNotesSection: View {
             .scrollDisabled(contentHeight <= maxHeight)
             .onPreferenceChange(QuickNotesHeightKey.self) { contentHeight = $0 }
         }
-        .onChange(of: composeFocused) { _, focused in
-            // Yazarken Ken araya girmesin diye dolaşmasını geçici durdur.
-            if focused { kenCompanion.pause() } else { kenCompanion.resume() }
-        }
     }
 
     private var composeCard: some View {
@@ -67,7 +62,6 @@ struct QuickNotesSection: View {
                 viewModel.add(draftText)
                 draftText = ""
                 composeFocused = false
-                kenCompanion.celebrateEvent()
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(AppColors.primary)

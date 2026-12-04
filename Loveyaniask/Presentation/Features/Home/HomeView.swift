@@ -15,7 +15,6 @@ struct HomeView: View {
     @State private var moodViewModel: MoodViewModel
     @State private var plansViewModel: PlansViewModel
     @State private var jarViewModel: JarViewModel
-    let kenCompanion: KenCompanion
     /// Home sekmesi seçili mi? Canlı sayaç sadece görünürken çalışsın diye.
     var isActive: Bool = true
     /// Çıkış yap (oturumu kapat) aksiyonu.
@@ -23,7 +22,7 @@ struct HomeView: View {
 
     @State private var showingProfile = false
 
-    init(viewModel: HomeViewModel, quickNotesViewModel: QuickNotesViewModel, profileViewModel: ProfileViewModel, specialDaysViewModel: SpecialDaysViewModel, moodViewModel: MoodViewModel, plansViewModel: PlansViewModel, jarViewModel: JarViewModel, kenCompanion: KenCompanion, isActive: Bool = true, onSignOut: @escaping () -> Void = {}) {
+    init(viewModel: HomeViewModel, quickNotesViewModel: QuickNotesViewModel, profileViewModel: ProfileViewModel, specialDaysViewModel: SpecialDaysViewModel, moodViewModel: MoodViewModel, plansViewModel: PlansViewModel, jarViewModel: JarViewModel, isActive: Bool = true, onSignOut: @escaping () -> Void = {}) {
         _viewModel = State(initialValue: viewModel)
         _quickNotesViewModel = State(initialValue: quickNotesViewModel)
         _profileViewModel = State(initialValue: profileViewModel)
@@ -31,7 +30,6 @@ struct HomeView: View {
         _moodViewModel = State(initialValue: moodViewModel)
         _plansViewModel = State(initialValue: plansViewModel)
         _jarViewModel = State(initialValue: jarViewModel)
-        self.kenCompanion = kenCompanion
         self.isActive = isActive
         self.onSignOut = onSignOut
     }
@@ -39,10 +37,6 @@ struct HomeView: View {
     var body: some View {
         ZStack {
             GlowBackground()
-
-            // Ken'in ARKA yuvası: arka planla kartlar arasında. Derinlikte
-            // geriye gidince burada çiziliyor, kartlar üstünü kapatıyor.
-            KenBackdrop(companion: kenCompanion)
 
             ScrollView {
                 VStack(spacing: AppSpacing.lg) {
@@ -63,9 +57,7 @@ struct HomeView: View {
 
                     SpecialDaysSection(viewModel: specialDaysViewModel)
 
-                    QuickNotesSection(viewModel: quickNotesViewModel, kenCompanion: kenCompanion)
-
-                    MoodHomeSection(viewModel: moodViewModel, kenCompanion: kenCompanion)
+                    MoodHomeSection(viewModel: moodViewModel)
 
                     PlansSection(viewModel: plansViewModel)
                 }
@@ -77,27 +69,10 @@ struct HomeView: View {
         }
         .onAppear {
             viewModel.onAppear()
-            updateKenUpcomingDay()
-        }
-        .onChange(of: specialDaysViewModel.days) { _, _ in
-            updateKenUpcomingDay()
         }
         .sheet(isPresented: $showingProfile) {
             ProfileView(viewModel: profileViewModel, onSignOut: onSignOut)
         }
-    }
-
-    /// En yakın özel gün birkaç gün içindeyse Ken'in bundan haberi olsun —
-    /// dokununca kendiliğinden hatırlatabilsin diye (bkz. KenLineSelector).
-    private func updateKenUpcomingDay() {
-        guard let next = specialDaysViewModel.days.first else {
-            kenCompanion.upcomingSpecialDay = nil
-            return
-        }
-        let remaining = specialDaysViewModel.daysRemaining(for: next)
-        kenCompanion.upcomingSpecialDay = remaining <= 5
-            ? KenUpcomingDay(title: next.title, daysRemaining: remaining)
-            : nil
     }
 
     private var profileButtonLabel: some View {
@@ -127,7 +102,6 @@ struct HomeView: View {
         specialDaysViewModel: dependencies.makeSpecialDaysViewModel(),
         moodViewModel: dependencies.makeMoodViewModel(currentUser: .orhun),
         plansViewModel: dependencies.makePlansViewModel(currentUser: .orhun),
-        jarViewModel: dependencies.makeJarViewModel(currentUser: .orhun),
-        kenCompanion: dependencies.kenCompanion
+        jarViewModel: dependencies.makeJarViewModel(currentUser: .orhun)
     )
 }

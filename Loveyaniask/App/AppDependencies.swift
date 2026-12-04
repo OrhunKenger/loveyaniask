@@ -10,18 +10,10 @@
 import Foundation
 
 final class AppDependencies {
-    /// Ken'in paylaşılan kontrolcüsü — tek örnek, RootView'daki görsel katman
-    /// ve olay tetikleyen ViewModel'ler (Akış, Places, Library) arasında ortak.
-    let kenCompanion = KenCompanion(
-        roamingLinesRepository: FirebaseKenRoamingLinesRepository(),
-        moodToneRepository: FirebaseKenMoodToneRepository(),
-        homeNoteRepository: FirebaseKenHomeNoteRepository()
-    )
-
     /// Kullanıcıya göre BİR KEZ kurulan ViewModel grafiği.
     ///
     /// Bunlar view init'inde yaratılmamalı: SwiftUI view struct'ları sık sık
-    /// yeniden kurulur ve her kurulumda repository'ler + Firebase dinleyicileri
+    /// yeniden kurulur ve her kurulumda repository'ler + gerçek zamanlı dinleyiciler
     /// baştan bağlanır. Ayrıntılı açıklama AppViewModels dosyasının başında.
     private var cachedViewModels: [String: AppViewModels] = [:]
 
@@ -33,8 +25,8 @@ final class AppDependencies {
     }
 
     func makeAuthViewModel() -> AuthViewModel {
-        // Giriş artık Firebase Authentication üzerinden; oturum kalıcı.
-        AuthViewModel(auth: FirebaseAuthService())
+        // Şifresiz giriş: profil seçilir, Supabase oturumu cihazda kalıcı.
+        AuthViewModel(auth: SupabaseAuthService())
     }
 
     func makeHomeViewModel() -> HomeViewModel {
@@ -47,20 +39,18 @@ final class AppDependencies {
     }
 
     func makeQuickNotesViewModel(currentUser: UserProfile) -> QuickNotesViewModel {
-        // Hızlı notlar Firebase Realtime Database'de (gerçek zamanlı senkron).
-        let repository = FirebaseQuickNoteRepository()
+        let repository = SupabaseQuickNoteRepository()
         return QuickNotesViewModel(currentUser: currentUser, repository: repository)
     }
 
     func makeProfileViewModel(currentUser: UserProfile) -> ProfileViewModel {
-        // Profiller Firebase Realtime Database'de (bio + küçültülmüş foto, senkron).
-        let repository = FirebaseProfileRepository()
-        return ProfileViewModel(currentUser: currentUser, repository: repository, auth: FirebaseAuthService())
+        // Bio veritabanında, fotoğraf Drive'da (photos fonksiyonu üzerinden).
+        let repository = SupabaseProfileRepository()
+        return ProfileViewModel(currentUser: currentUser, repository: repository, auth: SupabaseAuthService())
     }
 
     func makeSpecialDaysViewModel() -> SpecialDaysViewModel {
-        // Özel günler artık Firebase'de (sabit günler + eklenenler, senkron).
-        let repository = FirebaseSpecialDayRepository()
+        let repository = SupabaseSpecialDayRepository()
         return SpecialDaysViewModel(
             getDays: GetSpecialDaysUseCase(repository: repository),
             observeDays: ObserveSpecialDaysUseCase(repository: repository),
@@ -72,7 +62,7 @@ final class AppDependencies {
     }
 
     func makeLibraryViewModel(currentUser: UserProfile) -> LibraryViewModel {
-        let repository = FirebaseLibraryRepository()
+        let repository = SupabaseLibraryRepository()
         let search = RemoteLibrarySearchService()
         return LibraryViewModel(
             currentUser: currentUser,
@@ -81,13 +71,12 @@ final class AppDependencies {
             update: UpdateLibraryItemUseCase(repository: repository),
             delete: DeleteLibraryItemUseCase(repository: repository),
             search: search,
-            pushSender: FirebasePushNotificationSender(),
-            kenCompanion: kenCompanion
+            pushSender: SupabasePushNotificationSender()
         )
     }
 
     func makePlansViewModel(currentUser: UserProfile) -> PlansViewModel {
-        let repository = FirebasePlanRepository()
+        let repository = SupabasePlanRepository()
         let scheduler = LocalPlanReminderScheduler()
         return PlansViewModel(
             currentUser: currentUser,
@@ -100,14 +89,12 @@ final class AppDependencies {
     }
 
     func makeJarViewModel(currentUser: UserProfile) -> JarViewModel {
-        // Kavanoz artık Firebase Firestore üzerinden gerçek zamanlı senkron.
-        let repository = FirebaseJarRepository()
+        let repository = SupabaseJarRepository()
         return JarViewModel(currentUser: currentUser, repository: repository)
     }
 
     func makePlacesViewModel(currentUser: UserProfile) -> PlacesViewModel {
-        // Mekanlar artık Firebase Realtime Database'de (gerçek zamanlı senkron).
-        let repository = FirebasePlaceRepository()
+        let repository = SupabasePlaceRepository()
         let photoStore = FilePlacePhotoStore()   // fotoğraflar şimdilik cihazda yerel
         return PlacesViewModel(
             currentUser: currentUser,
@@ -118,16 +105,15 @@ final class AppDependencies {
             getPhoto: GetPlacePhotoUseCase(photoStore: photoStore),
             setRating: SetPlaceRatingUseCase(repository: repository),
             setVisited: SetPlaceVisitedUseCase(repository: repository),
-            pushSender: FirebasePushNotificationSender(),
-            kenCompanion: kenCompanion
+            pushSender: SupabasePushNotificationSender()
         )
     }
 
     func makeMoodViewModel(currentUser: UserProfile) -> MoodViewModel {
-        // Ruh halleri artık Firebase'de (gerçek kişiye göre, senkron). Fotoğraflar cihazda yerel.
-        let repository = FirebaseMoodRepository(currentUser: currentUser)
+        // Fotoğraflar şimdilik cihazda yerel (Drive'a taşıma ayrı adım).
+        let repository = SupabaseMoodRepository(currentUser: currentUser)
         let photoStore = FileMoodPhotoStore()
-        let analysisRepository = FirebaseMoodAnalysisRepository()
+        let analysisRepository = SupabaseMoodAnalysisRepository()
         return MoodViewModel(
             getEntries: GetMoodEntriesUseCase(repository: repository),
             observeEntries: ObserveMoodEntriesUseCase(repository: repository),
@@ -135,42 +121,9 @@ final class AppDependencies {
             setPhotoUseCase: SetMoodPhotoUseCase(repository: repository, photoStore: photoStore),
             getPhotoUseCase: GetMoodPhotoUseCase(photoStore: photoStore),
             observeAnalysisUseCase: ObserveMoodAnalysisUseCase(repository: analysisRepository),
-            pushSender: FirebasePushNotificationSender(),
+            pushSender: SupabasePushNotificationSender(),
             currentUser: currentUser
         )
     }
 
-    func makeAkisViewModel(currentUser: UserProfile) -> AkisViewModel {
-        // Akış: meta veri Realtime Database'de, medya Firebase Storage'da.
-        let repository = FirebaseMomentRepository(currentUser: currentUser)
-        return AkisViewModel(
-            observeUseCase: ObserveMomentsUseCase(repository: repository),
-            uploadUseCase: UploadMomentUseCase(repository: repository),
-            deleteUseCase: DeleteMomentUseCase(repository: repository),
-            setResurfaceUseCase: SetMomentResurfaceUseCase(repository: repository),
-            loadMediaUseCase: LoadMomentMediaUseCase(repository: repository),
-            onThisDayScheduler: LocalOnThisDayReminderScheduler(),
-            pushSender: FirebasePushNotificationSender(),
-            kenCompanion: kenCompanion,
-            currentUser: currentUser
-        )
-    }
-
-    func makePeriodViewModel() -> PeriodViewModel {
-        // Regl takvimi artık Firebase'de (ayarlar + kayıtlar + notlar, senkron).
-        let repository = FirebasePeriodRepository()
-        let scheduler = LocalPeriodReminderScheduler()
-        return PeriodViewModel(
-            getSettings: GetPeriodSettingsUseCase(repository: repository),
-            saveSettings: SavePeriodSettingsUseCase(repository: repository),
-            logPeriod: LogPeriodUseCase(repository: repository),
-            getLogs: GetPeriodLogsUseCase(repository: repository),
-            deleteLog: DeletePeriodLogUseCase(repository: repository),
-            getNote: GetDayNoteUseCase(repository: repository),
-            getNotes: GetDayNotesUseCase(repository: repository),
-            saveNote: SaveDayNoteUseCase(repository: repository),
-            observePeriod: ObservePeriodUseCase(repository: repository),
-            reminderScheduler: scheduler
-        )
-    }
 }

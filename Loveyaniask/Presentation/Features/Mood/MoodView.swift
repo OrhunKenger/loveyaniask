@@ -28,7 +28,6 @@ struct MoodView: View {
                     header
                     calendarCard
                     legend
-                    analysisCard
                 }
                 .padding(AppSpacing.md)
             }
@@ -164,37 +163,5 @@ struct MoodView: View {
 
     // MARK: - AI Analiz
 
-    private var analysisCard: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            HStack(spacing: 6) {
-                Text("🐾")
-                    .font(.subheadline)
-                Text("Ken'in Notu")
-                    .font(.headline)
-                    .foregroundStyle(AppColors.textPrimary)
-            }
-
-            if let analysis = viewModel.analysis {
-                Text(analysis.text)
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.textPrimary)
-                Text(Self.relativeFormatter.localizedString(for: analysis.generatedAt, relativeTo: Date()))
-                    .font(.caption2)
-                    .foregroundStyle(AppColors.textSecondary)
-            } else {
-                Text("Ken henüz bir şey yazmadı — ruh haliniz değiştikçe burada bir notu belirecek.")
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.textSecondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 20, padding: AppSpacing.lg)
-    }
-
-    private static let relativeFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "tr_TR")
-        return f
-    }()
 }
 

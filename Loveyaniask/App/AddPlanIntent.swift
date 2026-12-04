@@ -3,13 +3,12 @@
 //  Loveyaniask
 //
 //  Siri / Kısayollar ile yeni plan ekleme (App Intents).
-//  "Hey Siri, Loveyaniask plan ekle" → başlık ve tarih sorar, Firebase'e yazar.
+//  "Hey Siri, Loveyaniask plan ekle" → başlık ve tarih sorar, Supabase'e yazar.
 //
 
 import AppIntents
 import Foundation
-import FirebaseCore
-import FirebaseDatabase
+import Supabase
 
 struct AddPlanIntent: AppIntent {
     static var title: LocalizedStringResource = "Plan Ekle"
@@ -27,32 +26,21 @@ struct AddPlanIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Siri arka planda çalışabilir; Firebase kurulu değilse kur.
-        if FirebaseApp.app() == nil {
-            FirebaseApp.configure()
+        // Oturum uygulamayla ortak (Keychain); profil seçilmemişse yazamayız.
+        let client = SupabaseService.client
+        guard client.auth.currentSession != nil,
+              let authorKey = UserDefaults.standard.string(forKey: SupabaseAuthService.profileKey) else {
+            return .result(dialog: "Önce uygulamayı açıp profilini seç.")
         }
-
-        let authorKey = UserDefaults.standard.string(forKey: "currentUserKey") ?? "orhun"
-        let id = UUID().uuidString
-        let ref = Database.database().reference().child("plans").child(id)
-        let data: [String: Any] = [
-            "title": planTitle,
-            "date": date.timeIntervalSince1970,
-            "note": "",
-            "remindEnabled": true,
-            "authorKey": authorKey
-        ]
-
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            ref.setValue(data) { error, _ in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            }
-        }
-
+        let row = PlanRow(
+            id: UUID(),
+            title: planTitle,
+            startsAt: DBDate.timestampString(date),
+            note: "",
+            remindEnabled: true,
+            authorKey: authorKey
+        )
+        try await client.from("plans").insert(row, returning: .minimal).execute()
         return .result(dialog: "\(planTitle) planı eklendi 💕")
     }
 }

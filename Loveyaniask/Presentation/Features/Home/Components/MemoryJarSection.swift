@@ -54,8 +54,6 @@ struct MemoryJarSection: View {
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
 
-            // Ken de artık ana sayfada yaşadığı için kavanoz küçültüldü —
-            // iki yüzen nesne birbiriyle yarışmasın.
             MemoryJarView(count: viewModel.count, isReady: viewModel.isReady, scale: 0.42)
         }
         .contentShape(Rectangle())

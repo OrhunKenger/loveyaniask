@@ -2,7 +2,7 @@
 //  AuthGateView.swift
 //  Loveyaniask
 //
-//  Uygulamanın "kapısı": giriş yapılmadıysa splash/login/şifre,
+//  Uygulamanın "kapısı": giriş yapılmadıysa splash/profil seçimi,
 //  giriş yapıldıysa ana uygulamayı (RootView) gösterir.
 //
 
@@ -28,14 +28,27 @@ struct AuthGateView: View {
                     SplashView { auth.finishSplash() }
                 case .selectProfile:
                     LoginView { auth.select($0) }
-                case .password:
-                    if let profile = auth.selectedProfile {
-                        PasswordView(viewModel: auth, profile: profile)
-                    }
+                        .disabled(auth.isSubmitting)
+                        .overlay {
+                            if auth.isSubmitting {
+                                ProgressView().tint(AppColors.primary).controlSize(.large)
+                            }
+                        }
                 }
             }
         }
         .animation(.easeInOut, value: auth.stage)
         .animation(.easeInOut, value: auth.currentUser)
+        .alert(
+            "Giriş",
+            isPresented: Binding(
+                get: { auth.errorMessage != nil },
+                set: { if !$0 { auth.errorMessage = nil } }
+            )
+        ) {
+            Button("Tamam", role: .cancel) {}
+        } message: {
+            Text(auth.errorMessage ?? "")
+        }
     }
 }
