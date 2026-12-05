@@ -41,7 +41,11 @@ protocol GameModule {
 enum GameCatalog {
     /// Oynanabilir oyunlar. Listede olmayan oyun "Yakında" görünür.
     static let modules: [any GameModule.Type] = [
-        TrueFalseGame.self
+        TrueFalseGame.self,
+        MemoryLadderGame.self,
+        SafeCrackerGame.self,
+        LastLetterGame.self,
+        AnagramGame.self
     ]
 
     static func module(for key: String) -> (any GameModule.Type)? {

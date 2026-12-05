@@ -757,4 +757,12 @@ extension UserProfile {
         case .sevval: return "Şevval'e"
         }
     }
+
+    /// "Orhun'dan", "Şevval'den"
+    var ablativeName: String {
+        switch self {
+        case .orhun: return "Orhun'dan"
+        case .sevval: return "Şevval'den"
+        }
+    }
 }

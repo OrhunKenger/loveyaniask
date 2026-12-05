@@ -3,7 +3,8 @@
 //  Loveyaniask
 //
 //  "Doğru mu Yanlış mı?" — ikinize aynı anda aynı bilim iddiası gelir.
-//  10 soru; her soruda 10 sn cevap, ardından 4,5 sn açıklama.
+//  10 soru; her soruda 10 sn cevap (ikisi de cevaplayınca beklemeden geçer),
+//  ardından 4,5 sn açıklama.
 //  Doğru cevap 10 puan + hıza göre 0-5 bonus; yanlış ya da boş 0.
 //
 //  Zamanlama sunucu saatinden: tur sırası iki telefonda da başlangıç anından
@@ -98,19 +99,42 @@ final class TrueFalseController: GameController {
 
     var rounds: Int { questions.count }
 
+    /// İkisi de cevapladıysa açıklamaya bu kadar sonra geçilir (son dokunuş görünsün).
+    static let bothAnsweredPause: TimeInterval = 0.4
+
+    /// Bir sorunun cevap süresi: ikisi de cevapladıysa son cevabın anı (+kısa ara),
+    /// yoksa tam süre. İki telefon aynı ms değerlerini kullandığı için aynı sonucu bulur.
+    private func answerWindow(_ index: Int) -> TimeInterval {
+        guard let a = answers[me]?[index], let b = answers[opponent]?[index] else { return Self.answerTime }
+        let last = Double(max(a.ms, b.ms)) / 1000
+        return min(Self.answerTime, last + Self.bothAnsweredPause)
+    }
+
     func stage(at date: Date) -> Stage {
         guard loadState == .ready, rounds > 0, let start = session?.localStartDate else { return .waiting }
-        let elapsed = date.timeIntervalSince(start)
-        if elapsed < 0 {
+        if date < start {
             return .round(index: 0, remaining: Self.answerTime, reveal: false)
         }
-        let index = Int(elapsed / Self.roundTime)
-        if index >= rounds { return .done }
-        let inRound = elapsed - Double(index) * Self.roundTime
-        if inRound < Self.answerTime {
-            return .round(index: index, remaining: Self.answerTime - inRound, reveal: false)
+        var roundStart = start
+        for index in 0..<rounds {
+            let window = answerWindow(index)
+            let inRound = date.timeIntervalSince(roundStart)
+            if inRound < window {
+                return .round(index: index, remaining: Self.answerTime - inRound, reveal: false)
+            }
+            if inRound < window + Self.revealTime {
+                return .round(index: index, remaining: 0, reveal: true)
+            }
+            roundStart = roundStart.addingTimeInterval(window + Self.revealTime)
         }
-        return .round(index: index, remaining: 0, reveal: true)
+        return .done
+    }
+
+    /// Son açıklamanın bittiği an (şu ana kadarki cevaplara göre).
+    private func endDate() -> Date? {
+        guard let start = session?.localStartDate, rounds > 0 else { return nil }
+        let total = (0..<rounds).reduce(0.0) { $0 + answerWindow($1) + Self.revealTime }
+        return start.addingTimeInterval(total)
     }
 
     // MARK: Cevap
@@ -183,15 +207,13 @@ final class TrueFalseController: GameController {
         let grace: TimeInterval = me == session.match.inviter ? 1.5 : 6
         tasks.append(Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, let session = self.session else { return }
-                let end = session.localStartDate
-                    .addingTimeInterval(Self.roundTime * Double(self.rounds) + grace)
+                guard let self, let end = self.endDate()?.addingTimeInterval(grace) else { return }
                 let wait = end.timeIntervalSinceNow
                 if wait <= 0 {
                     self.finishNow()
                     return
                 }
-                try? await Task.sleep(for: .seconds(min(wait, 5)))
+                try? await Task.sleep(for: .seconds(min(wait, 1)))
             }
         })
     }
