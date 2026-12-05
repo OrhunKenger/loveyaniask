@@ -26,6 +26,24 @@ struct RootView: View {
     }
 
     var body: some View {
+        ZStack {
+            tabs
+
+            // Canlı oyun odası: maç kabul edilince hangi sekmede olursan ol açılır.
+            if let session = vm.games.session {
+                GameRoomView(viewModel: vm.games, session: session)
+                    .id(session.match.id)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 1.08).combined(with: .opacity),
+                        removal: .opacity
+                    ))
+                    .zIndex(1)
+            }
+        }
+        .animation(.spring(response: 0.5, dampingFraction: 0.85), value: vm.games.session?.match.id)
+    }
+
+    private var tabs: some View {
         TabView(selection: $selectedTab) {
             Tab(AppTab.archive.title, systemImage: AppTab.archive.systemImage, value: AppTab.archive) {
                 ArchiveView()
@@ -40,8 +58,9 @@ struct RootView: View {
             }
 
             Tab(AppTab.games.title, systemImage: AppTab.games.systemImage, value: AppTab.games) {
-                GamesView(currentUser: vm.profile.currentUser, isActive: selectedTab == .games)
+                GamesView(viewModel: vm.games, isActive: selectedTab == .games)
             }
+            .badge(vm.games.incomingInvite == nil ? 0 : 1)
 
             Tab(AppTab.places.title, systemImage: AppTab.places.systemImage, value: AppTab.places) {
                 PlacesView(viewModel: vm.places, isActive: selectedTab == .places)

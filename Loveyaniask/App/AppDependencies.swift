@@ -126,4 +126,13 @@ final class AppDependencies {
         )
     }
 
+    func makeGamesViewModel(currentUser: UserProfile) -> GamesViewModel {
+        // Maçlar ve kurallar sunucuda (game_* fonksiyonları), hamleler canlı kanalda.
+        GamesViewModel(
+            currentUser: currentUser,
+            repository: SupabaseGameRepository(),
+            pushSender: SupabasePushNotificationSender()
+        )
+    }
+
 }

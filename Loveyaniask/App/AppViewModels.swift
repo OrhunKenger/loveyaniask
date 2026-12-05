@@ -34,6 +34,7 @@ final class AppViewModels {
     let mood: MoodViewModel
     let places: PlacesViewModel
     let library: LibraryViewModel
+    let games: GamesViewModel
 
     init(dependencies: AppDependencies, currentUser: UserProfile) {
         home = dependencies.makeHomeViewModel()
@@ -45,5 +46,6 @@ final class AppViewModels {
         mood = dependencies.makeMoodViewModel(currentUser: currentUser)
         places = dependencies.makePlacesViewModel(currentUser: currentUser)
         library = dependencies.makeLibraryViewModel(currentUser: currentUser)
+        games = dependencies.makeGamesViewModel(currentUser: currentUser)
     }
 }
