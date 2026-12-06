@@ -2,18 +2,21 @@
 //  SafeCrackerGame.swift
 //  Loveyaniask
 //
-//  "Kasa Kırıcı" — kasanın 4 haneli gizli şifresi (birbirinden farklı rakamlar)
-//  iki telefonda aynıdır (maçın tohumundan). Her tahminden sonra:
-//  yeşil = doğru rakam doğru yerde, sarı = rakam var ama yeri yanlış.
+//  "Kasa Kırıcı" — ikiniz de birer gizli sayı belirlersiniz, sonra sırayla
+//  karşınızdakinin sayısını tahmin edersiniz. Tahminler ikinize de görünür.
+//  Her tahminde: yeşil = doğru rakam doğru yerde, sarı = rakam var, yeri yanlış.
 //
 //  Kurallar:
-//  - 10 tahmin hakkı, toplam 3 dakika (sunucu saatinden, iki telefonda aynı).
-//  - Şifreyi açan, açamayanı yener. İkisi de açarsa daha az tahmin kazanır;
-//    eşitse daha erken açan. İkisi de açamazsa berabere.
-//  - Biri açtığında diğeri artık onu geçemiyorsa maç hemen biter.
+//  - Hane sayısını daveti gönderen seçer (4-10). Aynı rakam tekrar edebilir.
+//  - Başta şifre belirleme süresi var; ikiniz de kilitleyince beklemeden başlar.
+//    Süre biterse şifresi olmayana rastgele şifre verilir.
+//  - Önce daveti gönderen tahmin eder; her tahmin 20 sn. Süre dolarsa sıra geçer.
+//  - Hak sınırı yok; karşısındakinin sayısını ilk bulan kazanır.
 //
-//  Kanaldan rakibe sadece tahminin sonucu gider (rakamlar gitmez).
-//  Önce davet eden, birkaç sn sonra yedek olarak diğeri sonucu yazar.
+//  Şifreler kilitlenince rakibin telefonuna da gider (ekranda gösterilmez);
+//  böylece iki telefon da her tahminin sonucunu anında aynı hesaplar.
+//  Sıra zamanlaması: her hamle kaç ms sürdüğünü taşır, iki telefon aynı saati
+//  hesaplar. Süre aşımına sıradakinin telefonu karar verir ("pas" gönderir).
 //
 
 import SwiftUI
@@ -27,13 +30,18 @@ enum SafeCrackerGame: GameModule {
     }
 }
 
-/// Bir tahminin sonucu (kanaldan rakibe gider; rakamlar gitmez).
-nonisolated struct SafeGuessReport: Codable, Sendable, Equatable {
-    /// Kaçıncı tahmin (1'den).
-    let n: Int
-    let g: Int
-    let y: Int
-    /// Başlangıçtan kaç ms sonra.
+/// Kilitlenen şifre (rakibe gider, ekranında gösterilmez).
+nonisolated struct SafeSecret: Codable, Sendable, Equatable {
+    let s: String
+    /// Maç başından kaç ms sonra kilitlendi.
+    let ms: Int
+}
+
+/// Bir hamle: tahmin ya da süre dolduğu için pas (g = nil).
+nonisolated struct SafeMove: Codable, Sendable, Equatable {
+    let k: Int
+    let g: String?
+    /// Sıranın başından kaç ms sonra.
     let ms: Int
 }
 
@@ -41,58 +49,68 @@ nonisolated struct SafeGuessReport: Codable, Sendable, Equatable {
 
 @Observable
 final class SafeCrackerController: GameController {
-    static let codeLength = 4
-    static let maxGuesses = 10
-    static let timeLimit: TimeInterval = 180
-    /// Süre bitiminden sonra geç gelen tahminler için bekleme.
-    static let settleTime: TimeInterval = 1.5
+    static let defaultDigits = 5
+    static let digitRange = 4...10
+    static let turnTime: TimeInterval = 20
+    /// Şifreler kilitlendikten sonra ilk tahmine kadar kısa ara.
+    static let playLeadIn: TimeInterval = 0.8
 
-    struct Guess: Identifiable, Equatable {
-        let n: Int
-        /// Sadece kendi tahminlerimizde dolu.
-        let digits: [Int]?
+    static func setupTime(digits: Int) -> TimeInterval {
+        TimeInterval(15 + digits)
+    }
+
+    enum Stage: Equatable {
+        case setup
+        case play
+        case decided
+    }
+
+    struct Move: Identifiable, Equatable {
+        let k: Int
+        let by: UserProfile
+        /// nil = pas (süre doldu).
+        let guess: [Int]?
         let green: Int
         let yellow: Int
         let ms: Int
-
-        var id: Int { n }
-        var solved: Bool { green == SafeCrackerController.codeLength }
-    }
-
-    struct Standing: Equatable {
-        var count = 0
-        var solved = false
-        /// Son tahminin (açtıysa açtığı anın) süresi.
-        var ms = 0
-        var done = false
+        var id: Int { k }
     }
 
     let me: UserProfile
     let opponent: UserProfile
-    let secret: [Int]
+    let digits: Int
+    let firstPlayer: UserProfile
 
+    private(set) var stage: Stage = .setup
+    private(set) var mySecret: [Int]?
+    private(set) var opponentSecret: [Int]?
     private(set) var entry: [Int] = []
-    private(set) var guesses: [UserProfile: [Guess]] = [:]
-    /// Süre doldu ve geç tahminler için beklendi.
-    private(set) var timeUp = false
+    private(set) var moves: [Move] = []
     private(set) var winner: UserProfile?
-    private(set) var isDecided = false
+    /// Şu an rakam girilebilir mi (döngü günceller).
+    private(set) var canType = false
 
     @ObservationIgnored private weak var session: GameSession?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var secretMs: [UserProfile: Int] = [:]
+    @ObservationIgnored private var passSentFor: Int?
     private let fallbackStart: Date
 
     init(session: GameSession) {
         self.session = session
         self.me = session.me
         self.opponent = session.opponent
-        self.secret = SafeCrackerController.makeSecret(session.makeRandom(stream: 2))
         self.fallbackStart = session.localStartDate
-        guesses = [session.me: [], session.opponent: []]
+        let requested = session.match.option("digits") ?? SafeCrackerController.defaultDigits
+        self.digits = min(max(requested, SafeCrackerController.digitRange.lowerBound), SafeCrackerController.digitRange.upperBound)
+        self.firstPlayer = session.match.inviter
 
         let opponent = self.opponent
-        session.on("guess", as: SafeGuessReport.self) { [weak self] report in
-            self?.record(report, by: opponent)
+        session.on("secret", as: SafeSecret.self) { [weak self] secret in
+            self?.receiveSecret(secret, from: opponent)
+        }
+        session.on("move", as: SafeMove.self) { [weak self] move in
+            self?.receiveMove(move, from: opponent)
         }
         tasks.append(Task { [weak self] in await self?.runLoop() })
     }
@@ -101,17 +119,67 @@ final class SafeCrackerController: GameController {
         tasks.forEach { $0.cancel() }
     }
 
-    private static func makeSecret(_ seed: SeededRandom) -> [Int] {
-        var rng = seed
-        var digits = Array(0...9)
-        for i in stride(from: digits.count - 1, to: 0, by: -1) {
-            let j = Int(rng.next() % UInt64(i + 1))
-            digits.swapAt(i, j)
-        }
-        return Array(digits.prefix(codeLength))
+    // MARK: GameController
+
+    func makeView() -> AnyView {
+        AnyView(SafeCrackerView(controller: self))
     }
 
-    /// (yeşil, sarı)
+    var currentScores: [UserProfile: Int] {
+        [me: bestGreen(of: me), opponent: bestGreen(of: opponent)]
+    }
+
+    /// Bir oyuncunun en iyi tahmindeki yeşil sayısı (sonuç ekranındaki puan).
+    func bestGreen(of user: UserProfile) -> Int {
+        moves.filter { $0.by == user }.map(\.green).max() ?? 0
+    }
+
+    func guessCount(of user: UserProfile) -> Int {
+        moves.filter { $0.by == user && $0.guess != nil }.count
+    }
+
+    // MARK: Saat
+
+    var startDate: Date { session?.localStartDate ?? fallbackStart }
+    var setupDeadline: Date { startDate.addingTimeInterval(Self.setupTime(digits: digits)) }
+
+    /// İki şifre de kilitlendiyse ilk tahminin başladığı an.
+    var playStart: Date? {
+        guard let a = secretMs[me], let b = secretMs[opponent] else { return nil }
+        return startDate.addingTimeInterval(Double(max(a, b)) / 1000 + Self.playLeadIn)
+    }
+
+    var turn: Int { moves.count }
+
+    func player(forTurn k: Int) -> UserProfile {
+        k % 2 == 0 ? firstPlayer : firstPlayer.partner
+    }
+
+    var mover: UserProfile { player(forTurn: turn) }
+    var isMyTurn: Bool { stage == .play && mover == me }
+
+    func turnStart() -> Date? {
+        guard let playStart else { return nil }
+        let total = moves.reduce(0) { $0 + $1.ms }
+        return playStart.addingTimeInterval(Double(total) / 1000)
+    }
+
+    /// Şifre belirleme ya da sıradaki tahmin için kalan süre.
+    func remaining(at date: Date) -> TimeInterval {
+        switch stage {
+        case .setup:
+            return max(0, setupDeadline.timeIntervalSince(date))
+        case .play:
+            guard let start = turnStart() else { return Self.turnTime }
+            return max(0, min(Self.turnTime, Self.turnTime - date.timeIntervalSince(start)))
+        case .decided:
+            return 0
+        }
+    }
+
+    // MARK: Puanlama
+
+    /// (yeşil, sarı) — tekrar eden rakamlar doğru sayılır.
     static func score(_ guess: [Int], against secret: [Int]) -> (green: Int, yellow: Int) {
         var green = 0
         var guessCounts = [Int](repeating: 0, count: 10)
@@ -128,137 +196,147 @@ final class SafeCrackerController: GameController {
         return (green, yellow)
     }
 
-    // MARK: GameController
-
-    func makeView() -> AnyView {
-        AnyView(SafeCrackerView(controller: self))
-    }
-
-    var currentScores: [UserProfile: Int] {
-        [me: points(of: me), opponent: points(of: opponent)]
-    }
-
-    /// Sonuç ekranındaki puan: açtıysa 11 − tahmin sayısı, açamadıysa 0.
-    func points(of user: UserProfile) -> Int {
-        let current = standing(user)
-        return current.solved ? Self.maxGuesses + 1 - current.count : 0
-    }
-
-    // MARK: Zaman
-
-    var startDate: Date { session?.localStartDate ?? fallbackStart }
-    var deadline: Date { startDate.addingTimeInterval(Self.timeLimit) }
-
-    func remaining(at date: Date) -> TimeInterval {
-        max(0, min(Self.timeLimit, deadline.timeIntervalSince(date)))
-    }
-
-    // MARK: Durum
-
-    func list(_ user: UserProfile) -> [Guess] {
-        guesses[user] ?? []
-    }
-
-    func standing(_ user: UserProfile) -> Standing {
-        let items = list(user)
-        let solved = items.last?.solved ?? false
-        return Standing(
-            count: items.count,
-            solved: solved,
-            ms: items.last?.ms ?? 0,
-            done: solved || items.count >= Self.maxGuesses || timeUp
-        )
-    }
-
-    func canInput(at date: Date) -> Bool {
-        let mine = standing(me)
-        return !isDecided && !mine.solved && mine.count < Self.maxGuesses && date < deadline && date >= startDate
+    private static func parse(_ text: String, length: Int) -> [Int]? {
+        let values = text.compactMap { $0.wholeNumberValue }
+        guard values.count == length, text.count == length else { return nil }
+        return values
     }
 
     // MARK: Giriş
 
     func type(_ digit: Int) {
-        guard canInput(at: Date()), entry.count < Self.codeLength, !entry.contains(digit), (0...9).contains(digit) else { return }
+        guard canType, entry.count < digits, (0...9).contains(digit) else { return }
         entry.append(digit)
     }
 
     func deleteLast() {
-        guard !entry.isEmpty else { return }
+        guard canType, !entry.isEmpty else { return }
         entry.removeLast()
     }
 
+    /// Kurulumda şifreyi kilitler, oyunda tahmini gönderir.
     func submit() {
-        let now = Date()
-        guard canInput(at: now), entry.count == Self.codeLength else { return }
-        let result = Self.score(entry, against: secret)
-        let ms = min(max(0, Int((now.timeIntervalSince(startDate) * 1000).rounded())), Int(Self.timeLimit * 1000))
-        let n = list(me).count + 1
-        guesses[me, default: []].append(Guess(n: n, digits: entry, green: result.green, yellow: result.yellow, ms: ms))
+        guard canType, entry.count == digits else { return }
+        switch stage {
+        case .setup:
+            lockSecret(entry, at: Date())
+        case .play:
+            sendGuess(entry, at: Date())
+        case .decided:
+            break
+        }
         entry = []
-        session?.send("guess", SafeGuessReport(n: n, g: result.green, y: result.yellow, ms: ms))
-        decideIfPossible()
+        refresh(Date())
     }
 
-    private func record(_ report: SafeGuessReport, by user: UserProfile) {
-        let current = list(user)
-        guard report.n == current.count + 1,
-              report.n <= Self.maxGuesses,
-              current.last?.solved != true,
-              (0...Self.codeLength).contains(report.g),
-              (0...Self.codeLength).contains(report.y),
-              report.g + report.y <= Self.codeLength
-        else { return }
-        let ms = min(max(0, report.ms), Int(Self.timeLimit * 1000))
-        guesses[user, default: []].append(Guess(n: report.n, digits: nil, green: report.g, yellow: report.y, ms: ms))
-        decideIfPossible()
+    private func lockSecret(_ secret: [Int], at now: Date) {
+        guard mySecret == nil else { return }
+        let ms = min(max(0, Int((now.timeIntervalSince(startDate) * 1000).rounded())),
+                     Int(Self.setupTime(digits: digits) * 1000))
+        mySecret = secret
+        secretMs[me] = ms
+        session?.send("secret", SafeSecret(s: secret.map(String.init).joined(), ms: ms))
     }
 
-    // MARK: Akış + sonuç
+    private func sendGuess(_ guess: [Int], at now: Date) {
+        guard isMyTurn, let target = opponentSecret, let start = turnStart() else { return }
+        let elapsed = now.timeIntervalSince(start)
+        guard elapsed >= 0, elapsed < Self.turnTime else { return }
+        let ms = min(Int((elapsed * 1000).rounded()), Int(Self.turnTime * 1000))
+        let k = turn
+        record(Move(k: k, by: me, guess: guess, green: 0, yellow: 0, ms: ms), target: target)
+        session?.send("move", SafeMove(k: k, g: guess.map(String.init).joined(), ms: ms))
+    }
+
+    private func receiveSecret(_ secret: SafeSecret, from user: UserProfile) {
+        guard opponentSecret == nil, let value = Self.parse(secret.s, length: digits) else { return }
+        opponentSecret = value
+        secretMs[user] = min(max(0, secret.ms), Int(Self.setupTime(digits: digits) * 1000))
+        refresh(Date())
+    }
+
+    private func receiveMove(_ move: SafeMove, from user: UserProfile) {
+        guard stage != .decided, move.k == turn, player(forTurn: move.k) == user, let target = mySecret else { return }
+        let ms = min(max(0, move.ms), Int(Self.turnTime * 1000))
+        let guess = move.g.flatMap { Self.parse($0, length: digits) }
+        record(Move(k: move.k, by: user, guess: guess, green: 0, yellow: 0, ms: ms), target: target)
+    }
+
+    /// Hamleyi sonucuyla kaydeder; şifre bulunduysa maç biter.
+    private func record(_ move: Move, target: [Int]) {
+        guard let guess = move.guess else {
+            moves.append(move)
+            refresh(Date())
+            return
+        }
+        let result = Self.score(guess, against: target)
+        moves.append(Move(k: move.k, by: move.by, guess: guess, green: result.green, yellow: result.yellow, ms: move.ms))
+        if result.green == digits {
+            decide(winner: move.by)
+        } else {
+            refresh(Date())
+        }
+    }
+
+    // MARK: Döngü
 
     private func runLoop() async {
         while !Task.isCancelled {
-            if !timeUp, Date() >= deadline.addingTimeInterval(Self.settleTime) {
-                timeUp = true
-                decideIfPossible()
-            }
-            try? await Task.sleep(for: .milliseconds(250))
+            tick(Date())
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
-    private func decideIfPossible() {
-        guard !isDecided else { return }
-        let a = standing(me)
-        let b = standing(opponent)
-        let result: UserProfile??
-        if a.solved && !b.solved && (b.done || b.count >= a.count) {
-            result = .some(me)
-        } else if b.solved && !a.solved && (a.done || a.count >= b.count) {
-            result = .some(opponent)
-        } else if a.done && b.done {
-            if a.solved && b.solved {
-                if a.count != b.count {
-                    result = .some(a.count < b.count ? me : opponent)
-                } else if a.ms != b.ms {
-                    result = .some(a.ms < b.ms ? me : opponent)
-                } else {
-                    result = .some(nil)
-                }
-            } else {
-                result = .some(nil)
-            }
-        } else {
-            result = nil
+    private func tick(_ now: Date) {
+        guard let session, session.phase == .playing, stage != .decided else { return }
+        // Şifre süresi bitti, kilitlenmedi → rastgele şifre.
+        if mySecret == nil, now >= setupDeadline {
+            lockSecret((0..<digits).map { _ in Int.random(in: 0...9) }, at: now)
+            entry = []
         }
-        guard let decided = result else { return }
-        winner = decided
-        isDecided = true
+        // Sıra bendeyken süre doldu → pas.
+        if stage == .play, mover == me, let start = turnStart(),
+           now.timeIntervalSince(start) >= Self.turnTime, passSentFor != turn {
+            passSentFor = turn
+            let k = turn
+            let ms = Int(Self.turnTime * 1000)
+            entry = []
+            moves.append(Move(k: k, by: me, guess: nil, green: 0, yellow: 0, ms: ms))
+            session.send("move", SafeMove(k: k, g: nil, ms: ms))
+        }
+        refresh(now)
+    }
+
+    private func refresh(_ now: Date) {
+        guard stage != .decided else {
+            if canType { canType = false }
+            return
+        }
+        let next: Stage = (playStart.map { now >= $0 } ?? false) ? .play : .setup
+        if next != stage {
+            stage = next
+            entry = []
+        }
+        let open: Bool
+        switch stage {
+        case .setup:
+            open = mySecret == nil && now >= startDate && now < setupDeadline
+        case .play:
+            open = isMyTurn && remaining(at: now) > 0
+        case .decided:
+            open = false
+        }
+        if open != canType { canType = open }
+    }
+
+    private func decide(winner: UserProfile) {
+        guard stage != .decided else { return }
+        self.winner = winner
+        stage = .decided
+        canType = false
         entry = []
-        scheduleFinish()
-    }
-
-    private func scheduleFinish() {
         guard let session else { return }
-        let grace: TimeInterval = me == session.match.inviter ? 0.6 : 5
+        let grace: TimeInterval = me == session.match.inviter ? 0.6 : 3
         tasks.append(Task { [weak self] in
             try? await Task.sleep(for: .seconds(grace))
             self?.finishNow()
@@ -266,17 +344,14 @@ final class SafeCrackerController: GameController {
     }
 
     private func finishNow() {
-        guard let session, session.phase == .playing, isDecided else { return }
-        let a = standing(me)
-        let b = standing(opponent)
+        guard let session, session.phase == .playing, let winner else { return }
         session.finish(
-            scores: [me: points(of: me), opponent: points(of: opponent)],
+            scores: currentScores,
             winner: winner,
             details: [
-                "\(me.rawValue)_guesses": Double(a.count),
-                "\(opponent.rawValue)_guesses": Double(b.count),
-                "\(me.rawValue)_ms": Double(a.ms),
-                "\(opponent.rawValue)_ms": Double(b.ms)
+                "digits": Double(digits),
+                "\(me.rawValue)_guesses": Double(guessCount(of: me)),
+                "\(opponent.rawValue)_guesses": Double(guessCount(of: opponent))
             ]
         )
     }
@@ -294,9 +369,15 @@ private enum SafeStyle {
         user == .sevval ? AppColors.lilac : AppColors.peach
     }
 
-    static func clock(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded(.up))
-        return String(format: "%d:%02d", total / 60, total % 60)
+    /// Hane sayısına göre kutu genişliği (10 haneye kadar tek satıra sığsın).
+    static func slotWidth(_ digits: Int) -> CGFloat {
+        switch digits {
+        case ...5: return 50
+        case 6: return 44
+        case 7: return 40
+        case 8: return 35
+        default: return 30
+        }
     }
 }
 
@@ -304,30 +385,38 @@ struct SafeCrackerView: View {
     let controller: SafeCrackerController
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 10)) { context in
-            let now = context.date
-            VStack(spacing: 14) {
-                SafeHeader(controller: controller, now: now)
-                SafeVault(controller: controller, now: now)
-                SafeHistory(controller: controller)
-                SafeOpponentStrip(controller: controller)
-                SafeKeypad(controller: controller, enabled: controller.canInput(at: now))
+        VStack(spacing: 14) {
+            SafeHeader(controller: controller)
+            SafeTurnBanner(controller: controller)
+            if controller.stage == .setup {
+                SafeSetupPanel(controller: controller)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else {
+                SafeMoveList(controller: controller)
+                    .transition(.opacity)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 18)
+            SafeEntrySlots(controller: controller)
+            SafeKeypad(controller: controller)
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: controller.isDecided)
-        .sensoryFeedback(trigger: controller.list(controller.me).count) { _, _ in
-            guard let last = controller.list(controller.me).last else { return nil }
-            return last.solved ? .success : .impact(weight: .medium)
-        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: controller.stage)
         .overlay {
-            if controller.isDecided {
+            if controller.stage == .decided {
                 SafeDoneView(controller: controller)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
+        .sensoryFeedback(trigger: controller.moves.count) { _, _ in
+            guard let last = controller.moves.last else { return nil }
+            if last.green == controller.digits { return .success }
+            return last.by == controller.me ? .impact(weight: .medium) : .impact(weight: .light)
+        }
+        .sensoryFeedback(trigger: controller.isMyTurn) { _, mine in
+            mine ? .impact(weight: .heavy) : nil
+        }
+        .sensoryFeedback(.success, trigger: controller.mySecret != nil)
     }
 }
 
@@ -335,275 +424,274 @@ struct SafeCrackerView: View {
 
 private struct SafeHeader: View {
     let controller: SafeCrackerController
-    let now: Date
 
     var body: some View {
-        let left = controller.remaining(at: now)
-        let urgent = left <= 30
         HStack(spacing: 10) {
             chip(controller.me)
             Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                Image(systemName: "timer")
-                Text(SafeStyle.clock(left))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
-                    .animation(.snappy, value: Int(left.rounded(.up)))
-            }
-            .font(.system(size: 17, weight: .heavy))
-            .foregroundStyle(urgent ? AppColors.coral : AppColors.textPrimary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .glassEffect(.regular, in: Capsule())
+            Text("\(controller.digits) HANE")
+                .font(.system(size: 12, weight: .heavy))
+                .tracking(1.2)
+                .foregroundStyle(AppColors.textSecondary)
             Spacer(minLength: 0)
             chip(controller.opponent)
         }
     }
 
     private func chip(_ user: UserProfile) -> some View {
-        let standing = controller.standing(user)
+        let best = controller.bestGreen(of: user)
+        let active = controller.stage == .play && controller.mover == user
         return HStack(spacing: 8) {
             Text(user.initials)
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(AppColors.ink)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(SafeStyle.tint(user)))
-            if standing.solved {
-                Image(systemName: "lock.open.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(SafeStyle.green)
-                    .transition(.scale.combined(with: .opacity))
-            }
-            Text("\(standing.count)/\(SafeCrackerController.maxGuesses)")
-                .font(.system(size: 15, weight: .heavy))
+            Circle()
+                .fill(SafeStyle.green)
+                .frame(width: 10, height: 10)
+            Text("\(best)")
+                .font(.system(size: 18, weight: .heavy))
                 .monospacedDigit()
                 .foregroundStyle(AppColors.textPrimary)
                 .contentTransition(.numericText())
+                .animation(.spring(response: 0.4, dampingFraction: 0.7), value: best)
         }
         .padding(.leading, 5)
-        .padding(.trailing, 12)
+        .padding(.trailing, 14)
         .padding(.vertical, 5)
         .glassEffect(.regular, in: Capsule())
-        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: standing)
+        .overlay(Capsule().strokeBorder(SafeStyle.tint(user), lineWidth: active ? 2 : 0))
+        .scaleEffect(active ? 1.05 : 1)
+        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: active)
     }
 }
 
-// MARK: Kasa kapağı
-
-private struct SafeVault: View {
+/// Kimin sırası + süre çubuğu.
+private struct SafeTurnBanner: View {
     let controller: SafeCrackerController
-    let now: Date
-
-    private var mine: SafeCrackerController.Standing { controller.standing(controller.me) }
-    private var locked: Bool { !mine.solved && !controller.canInput(at: now) && now >= controller.startDate }
 
     var body: some View {
-        HStack(spacing: 16) {
-            dial
-            VStack(alignment: .leading, spacing: 10) {
-                statusLine
-                slots
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(LinearGradient(colors: [SafeStyle.metalTop, SafeStyle.metalBottom], startPoint: .top, endPoint: .bottom))
-                .shadow(color: .black.opacity(0.4), radius: 18, y: 10)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .strokeBorder(mine.solved ? SafeStyle.green : AppColors.glassStroke, lineWidth: mine.solved ? 2.5 : 1)
-        )
-        .animation(.spring(response: 0.5, dampingFraction: 0.7), value: mine.solved)
-    }
-
-    /// Kadran: her girilen rakamda döner, açılınca yeşile döner.
-    private var dial: some View {
-        let turns = Double(controller.entry.count + mine.count * SafeCrackerController.codeLength)
-        return ZStack {
-            Circle()
-                .fill(LinearGradient(colors: [Color(hex: "4A3854"), SafeStyle.metalBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
-            Circle()
-                .strokeBorder(mine.solved ? SafeStyle.green : AppColors.apricot.opacity(0.6), lineWidth: 3)
-            ZStack {
-                ForEach(0..<12, id: \.self) { i in
-                    Capsule()
-                        .fill(AppColors.textPrimary.opacity(i % 3 == 0 ? 0.7 : 0.3))
-                        .frame(width: 2, height: i % 3 == 0 ? 9 : 5)
-                        .offset(y: -28)
-                        .rotationEffect(.degrees(Double(i) * 30))
+        TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
+            let left = controller.remaining(at: context.date)
+            let total = controller.stage == .setup
+                ? SafeCrackerController.setupTime(digits: controller.digits)
+                : SafeCrackerController.turnTime
+            let urgent = left <= 5
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    title
+                    Spacer(minLength: 0)
+                    Text("\(Int(left.rounded(.up)))")
+                        .font(.system(size: 17, weight: .heavy))
+                        .monospacedDigit()
+                        .foregroundStyle(urgent ? AppColors.coral : AppColors.textSecondary)
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.snappy, value: Int(left.rounded(.up)))
                 }
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(AppColors.textPrimary.opacity(0.1))
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(urgent ? AnyShapeStyle(AppColors.coral) : AnyShapeStyle(AppColors.sunsetGradient))
+                                .frame(width: geo.size.width * max(0, min(1, left / total)))
+                        }
+                }
+                .frame(height: 6)
             }
-            .rotationEffect(.degrees(turns * 36))
-            .animation(.spring(response: 0.5, dampingFraction: 0.6), value: turns)
-            Image(systemName: mine.solved ? "lock.open.fill" : "lock.fill")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(mine.solved ? SafeStyle.green : (locked ? AppColors.coral : AppColors.textPrimary))
-                .contentTransition(.symbolEffect(.replace))
         }
-        .frame(width: 76, height: 76)
     }
 
     @ViewBuilder
-    private var statusLine: some View {
-        let text: String = {
-            if mine.solved { return "Açıldı! · \(mine.count) tahmin" }
-            if locked { return mine.count >= SafeCrackerController.maxGuesses ? "Hakların bitti" : "Süre doldu" }
-            return "\(SafeCrackerController.maxGuesses - mine.count) hak · 4 farklı rakam"
-        }()
-        Text(text)
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(mine.solved ? SafeStyle.green : (locked ? AppColors.coral : AppColors.textSecondary))
-            .contentTransition(.opacity)
-    }
-
-    private var slots: some View {
-        let digits = mine.solved ? (controller.list(controller.me).last?.digits ?? []) : controller.entry
-        let active = controller.canInput(at: now)
-        return HStack(spacing: 8) {
-            ForEach(0..<SafeCrackerController.codeLength, id: \.self) { i in
-                let digit = i < digits.count ? digits[i] : nil
-                let isCursor = active && i == digits.count
-                Text(digit.map { "\($0)" } ?? "")
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(mine.solved ? SafeStyle.green : AppColors.textPrimary)
-                    .frame(width: 46, height: 56)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(AppColors.textPrimary.opacity(digit == nil ? 0.05 : 0.12))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(isCursor ? AppColors.apricot : AppColors.glassStroke, lineWidth: isCursor ? 2 : 1)
-                    )
-                    .contentTransition(.numericText())
-                    .animation(.spring(response: 0.3, dampingFraction: 0.6), value: digit)
+    private var title: some View {
+        Group {
+            switch controller.stage {
+            case .setup:
+                if controller.mySecret == nil {
+                    Label("Şifreni belirle", systemImage: "lock.fill")
+                } else {
+                    HStack(spacing: 6) {
+                        WaitingDots()
+                        Text("\(controller.opponent.firstName) şifresini belirliyor")
+                    }
+                }
+            case .play:
+                if controller.isMyTurn {
+                    Label("Sıra sende", systemImage: "hand.point.right.fill")
+                } else {
+                    HStack(spacing: 6) {
+                        WaitingDots()
+                        Text("\(controller.mover.firstName) tahmin ediyor")
+                    }
+                }
+            case .decided:
+                EmptyView()
             }
         }
+        .font(.system(size: 17, weight: .heavy))
+        .foregroundStyle(AppColors.textPrimary)
+        .id("\(controller.stage)-\(controller.turn)-\(controller.mySecret != nil)")
+        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 }
 
-// MARK: Tahmin geçmişi
+// MARK: Kurulum
 
-private struct SafeHistory: View {
+private struct SafeSetupPanel: View {
     let controller: SafeCrackerController
 
     var body: some View {
-        let list = controller.list(controller.me)
-        ScrollView {
-            VStack(spacing: 8) {
-                if list.isEmpty {
-                    Text("İlk tahminini gir")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(AppColors.textTertiary)
-                        .padding(.top, 18)
+        VStack(spacing: 16) {
+            Spacer(minLength: 0)
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [SafeStyle.metalTop, SafeStyle.metalBottom], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 120, height: 120)
+                    .overlay(Circle().strokeBorder(AppColors.apricot.opacity(0.6), lineWidth: 3))
+                    .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
+                Image(systemName: controller.mySecret == nil ? "lock.open.fill" : "lock.fill")
+                    .font(.system(size: 40, weight: .bold))
+                    .foregroundStyle(controller.mySecret == nil ? AppColors.apricot : SafeStyle.green)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            if let secret = controller.mySecret {
+                Text("Şifren: \(secret.map(String.init).joined())")
+                    .font(.system(size: 18, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppColors.textPrimary)
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                Text("\(controller.opponent.firstName) bu sayıyı bulmaya çalışacak")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity)
+        .animation(.spring(response: 0.45, dampingFraction: 0.7), value: controller.mySecret != nil)
+    }
+}
+
+// MARK: Hamleler
+
+private struct SafeMoveList: View {
+    let controller: SafeCrackerController
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    if let secret = controller.mySecret {
+                        Text("Senin şifren: \(secret.map(String.init).joined())")
+                            .font(.system(size: 12, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(AppColors.textTertiary)
+                            .padding(.bottom, 4)
+                    }
+                    ForEach(controller.moves) { move in
+                        row(move)
+                            .id(move.k)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .opacity
+                            ))
+                    }
                 }
-                ForEach(Array(list.reversed())) { guess in
-                    row(guess)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                .padding(.vertical, 4)
+                .animation(.spring(response: 0.4, dampingFraction: 0.78), value: controller.moves.count)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: controller.moves.count) { _, _ in
+                guard let last = controller.moves.last else { return }
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                    proxy.scrollTo(last.k, anchor: .bottom)
                 }
             }
-            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: list.count)
         }
-        .scrollIndicators(.hidden)
         .frame(maxHeight: .infinity)
     }
 
-    private func row(_ guess: SafeCrackerController.Guess) -> some View {
-        HStack(spacing: 12) {
-            Text("\(guess.n)")
-                .font(.system(size: 12, weight: .heavy))
-                .monospacedDigit()
-                .foregroundStyle(AppColors.textTertiary)
-                .frame(width: 20)
-            HStack(spacing: 6) {
-                ForEach(Array((guess.digits ?? []).enumerated()), id: \.offset) { _, digit in
-                    Text("\(digit)")
-                        .font(.system(size: 20, weight: .heavy, design: .rounded))
-                        .foregroundStyle(AppColors.textPrimary)
-                        .frame(width: 26)
+    private func row(_ move: SafeCrackerController.Move) -> some View {
+        let mine = move.by == controller.me
+        let solved = move.green == controller.digits
+        return HStack {
+            if mine { Spacer(minLength: 24) }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 6) {
+                Text(mine ? "Sen" : move.by.firstName)
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(SafeStyle.tint(move.by))
+                if let guess = move.guess {
+                    HStack(spacing: 10) {
+                        Text(guess.map(String.init).joined())
+                            .font(.system(size: 22, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .tracking(2)
+                            .foregroundStyle(AppColors.textPrimary)
+                        badge(move.green, SafeStyle.green)
+                        badge(move.yellow, SafeStyle.yellow)
+                    }
+                } else {
+                    Text("Süre doldu, pas")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppColors.textTertiary)
                 }
             }
-            Spacer(minLength: 0)
-            SafePegs(green: guess.green, yellow: guess.yellow, size: 12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(mine ? SafeStyle.tint(move.by).opacity(0.18) : AppColors.glassFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(solved ? SafeStyle.green : AppColors.glassStroke, lineWidth: solved ? 2 : 1)
+            )
+            if !mine { Spacer(minLength: 24) }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(AppColors.glassFill))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(guess.solved ? SafeStyle.green : AppColors.glassStroke, lineWidth: guess.solved ? 2 : 1)
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(guess.n). tahmin, \(guess.green) yeşil, \(guess.yellow) sarı")
+        .accessibilityElement(children: .combine)
+    }
+
+    private func badge(_ value: Int, _ color: Color) -> some View {
+        Text("\(value)")
+            .font(.system(size: 14, weight: .heavy))
+            .monospacedDigit()
+            .foregroundStyle(AppColors.ink)
+            .frame(width: 26, height: 26)
+            .background(Circle().fill(color.opacity(value == 0 ? 0.35 : 1)))
     }
 }
 
-/// 4 işaret: önce yeşiller, sonra sarılar, kalanı boş.
-private struct SafePegs: View {
-    let green: Int
-    let yellow: Int
-    let size: CGFloat
+// MARK: Giriş kutuları
 
-    var body: some View {
-        HStack(spacing: size * 0.45) {
-            ForEach(0..<SafeCrackerController.codeLength, id: \.self) { i in
-                Circle()
-                    .fill(color(i))
-                    .overlay(Circle().strokeBorder(AppColors.textPrimary.opacity(i < green + yellow ? 0 : 0.25), lineWidth: 1))
-                    .frame(width: size, height: size)
-            }
-        }
-    }
-
-    private func color(_ i: Int) -> Color {
-        if i < green { return SafeStyle.green }
-        if i < green + yellow { return SafeStyle.yellow }
-        return .clear
-    }
-}
-
-// MARK: Rakip şeridi
-
-private struct SafeOpponentStrip: View {
+private struct SafeEntrySlots: View {
     let controller: SafeCrackerController
 
     var body: some View {
-        let opponent = controller.opponent
-        let list = controller.list(opponent)
-        HStack(spacing: 10) {
-            Text(opponent.firstName)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(SafeStyle.tint(opponent))
-            if list.isEmpty {
-                HStack(spacing: 6) {
-                    WaitingDots()
-                    Text("düşünüyor")
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(AppColors.textSecondary)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(list) { guess in
-                            SafePegs(green: guess.green, yellow: guess.yellow, size: 7)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(guess.solved ? SafeStyle.green.opacity(0.25) : AppColors.glassFill))
-                                .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                    .animation(.spring(response: 0.4, dampingFraction: 0.7), value: list.count)
-                }
-                .scrollIndicators(.hidden)
-                .defaultScrollAnchor(.trailing)
+        let width = SafeStyle.slotWidth(controller.digits)
+        let entry = controller.entry
+        HStack(spacing: 6) {
+            ForEach(0..<controller.digits, id: \.self) { i in
+                let digit: Int? = i < entry.count ? entry[i] : nil
+                let isCursor = controller.canType && i == entry.count
+                Text(digit.map { "\($0)" } ?? "")
+                    .font(.system(size: width * 0.62, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppColors.ink)
+                    .frame(width: width, height: width * 1.2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(digit == nil ? AnyShapeStyle(AppColors.textPrimary.opacity(0.07)) : AnyShapeStyle(AppColors.paper))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(isCursor ? AppColors.apricot : AppColors.glassStroke, lineWidth: isCursor ? 2 : 1)
+                    )
+                    .scaleEffect(digit == nil ? 0.94 : 1)
+                    .animation(.spring(response: 0.22, dampingFraction: 0.6), value: digit)
             }
-            Spacer(minLength: 0)
         }
-        .frame(height: 30)
+        .opacity(controller.canType ? 1 : 0.5)
     }
 }
 
@@ -611,76 +699,61 @@ private struct SafeOpponentStrip: View {
 
 private struct SafeKeypad: View {
     let controller: SafeCrackerController
-    let enabled: Bool
 
     var body: some View {
+        let enabled = controller.canType
+        let full = controller.entry.count >= controller.digits
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-            GridRow { digit(1); digit(2); digit(3) }
-            GridRow { digit(4); digit(5); digit(6) }
-            GridRow { digit(7); digit(8); digit(9) }
+            GridRow { digit(1, enabled && !full); digit(2, enabled && !full); digit(3, enabled && !full) }
+            GridRow { digit(4, enabled && !full); digit(5, enabled && !full); digit(6, enabled && !full) }
+            GridRow { digit(7, enabled && !full); digit(8, enabled && !full); digit(9, enabled && !full) }
             GridRow {
-                key(symbol: "delete.left.fill", active: enabled && !controller.entry.isEmpty) {
+                key("delete.left.fill", enabled: enabled && !controller.entry.isEmpty) {
                     controller.deleteLast()
                 }
-                digit(0)
-                submitKey
+                digit(0, enabled && !full)
+                submitKey(ready: enabled && full)
             }
         }
-        .opacity(enabled ? 1 : 0.4)
-        .animation(.easeOut(duration: 0.25), value: enabled)
+        .opacity(enabled ? 1 : 0.45)
+        .animation(.easeOut(duration: 0.2), value: enabled)
+        .sensoryFeedback(.selection, trigger: controller.entry)
     }
 
-    private func digit(_ value: Int) -> some View {
-        let used = controller.entry.contains(value)
-        let active = enabled && !used && controller.entry.count < SafeCrackerController.codeLength
-        return Button {
-            controller.type(value)
-        } label: {
-            Text("\(value)")
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-                .foregroundStyle(AppColors.textPrimary.opacity(used ? 0.3 : 1))
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.92))
-        .disabled(!active)
-        .sensoryFeedback(.selection, trigger: used)
+    private func digit(_ value: Int, _ active: Bool) -> some View {
+        Text("\(value)")
+            .font(.system(size: 26, weight: .bold, design: .rounded))
+            .foregroundStyle(AppColors.textPrimary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .instantPress(enabled: active, scale: 0.9) { controller.type(value) }
     }
 
-    private func key(symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(AppColors.textPrimary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.92))
-        .disabled(!active)
+    private func key(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 20, weight: .bold))
+            .foregroundStyle(AppColors.textPrimary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .instantPress(enabled: enabled, scale: 0.9, action: action)
     }
 
-    private var submitKey: some View {
-        let ready = enabled && controller.entry.count == SafeCrackerController.codeLength
-        return Button {
-            controller.submit()
-        } label: {
-            Image(systemName: "key.fill")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(ready ? AppColors.ink : AppColors.textTertiary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(ready ? AnyShapeStyle(AppColors.sunsetGradient) : AnyShapeStyle(AppColors.glassFill))
-                )
-                .shadow(color: AppColors.coral.opacity(ready ? 0.45 : 0), radius: 12, y: 6)
-                .symbolEffect(.bounce, value: ready)
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.92))
-        .disabled(!ready)
-        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: ready)
+    private func submitKey(ready: Bool) -> some View {
+        Image(systemName: controller.stage == .setup ? "lock.fill" : "key.fill")
+            .font(.system(size: 20, weight: .bold))
+            .foregroundStyle(ready ? AppColors.ink : AppColors.textTertiary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(ready ? AnyShapeStyle(AppColors.sunsetGradient) : AnyShapeStyle(AppColors.glassFill))
+            )
+            .shadow(color: AppColors.coral.opacity(ready ? 0.45 : 0), radius: 12, y: 6)
+            .symbolEffect(.bounce, value: ready)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: ready)
+            .instantPress(enabled: ready, scale: 0.92) { controller.submit() }
     }
 }
 
@@ -691,24 +764,17 @@ private struct SafeDoneView: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            VStack(spacing: 8) {
-                Text("ŞİFRE")
-                    .font(.system(size: 12, weight: .heavy))
-                    .tracking(1.5)
-                    .foregroundStyle(AppColors.textTertiary)
-                HStack(spacing: 8) {
-                    ForEach(Array(controller.secret.enumerated()), id: \.offset) { _, digit in
-                        Text("\(digit)")
-                            .font(.system(size: 34, weight: .heavy, design: .rounded))
-                            .foregroundStyle(AppColors.ink)
-                            .frame(width: 50, height: 62)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(AppColors.paper))
-                    }
-                }
+            Image(systemName: "lock.open.fill")
+                .font(.system(size: 48, weight: .bold))
+                .foregroundStyle(SafeStyle.green)
+            if let winner = controller.winner {
+                Text(winner == controller.me ? "Kasayı açtın!" : "\(winner.firstName) kasayı açtı")
+                    .font(.system(size: 26, weight: .heavy))
+                    .foregroundStyle(AppColors.textPrimary)
             }
-            HStack(spacing: 28) {
-                total(controller.me)
-                total(controller.opponent)
+            HStack(spacing: 18) {
+                secretCard(controller.me, controller.mySecret)
+                secretCard(controller.opponent, controller.opponentSecret)
             }
             HStack(spacing: 8) {
                 ProgressView().tint(AppColors.apricot)
@@ -717,25 +783,25 @@ private struct SafeDoneView: View {
                     .foregroundStyle(AppColors.textPrimary)
             }
         }
-        .padding(30)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppColors.plum.opacity(0.88))
+        .background(AppColors.plum.opacity(0.9))
     }
 
-    private func total(_ user: UserProfile) -> some View {
-        let standing = controller.standing(user)
-        return VStack(spacing: 4) {
-            Image(systemName: standing.solved ? "lock.open.fill" : "lock.fill")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(standing.solved ? SafeStyle.green : AppColors.textTertiary)
-            Text(user == controller.me ? "Sen" : user.firstName)
-                .font(.system(size: 14, weight: .bold))
+    private func secretCard(_ user: UserProfile, _ secret: [Int]?) -> some View {
+        VStack(spacing: 6) {
+            Text(user == controller.me ? "Senin şifren" : "\(user.genitiveName) şifresi")
+                .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(SafeStyle.tint(user))
-            Text(standing.solved
-                 ? "\(standing.count) tahmin · \(SafeStyle.clock(Double(standing.ms) / 1000))"
-                 : "Açamadı")
-                .font(.system(size: 12, weight: .medium))
+            Text(secret.map { $0.map(String.init).joined() } ?? "—")
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
                 .monospacedDigit()
+                .foregroundStyle(AppColors.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(AppColors.paper))
+            Text("\(controller.guessCount(of: user)) tahmin")
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(AppColors.textSecondary)
         }
     }

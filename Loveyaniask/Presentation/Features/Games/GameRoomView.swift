@@ -21,6 +21,12 @@ struct GameRoomView: View {
 
     var body: some View {
         ZStack {
+            // GlowBackground dokunuşları geçirir; bu katman alttaki sekmelere
+            // dokunulmasını engeller (oyun sırasında arkadaki kartlar açılmasın).
+            AppColors.plum
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {}
             GlowBackground()
 
             Group {
@@ -32,8 +38,12 @@ struct GameRoomView: View {
                     playing
                         .transition(.opacity.combined(with: .scale(scale: 1.04)))
                 case .finished:
-                    GameResultView(viewModel: viewModel, session: session, game: game)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    if session.controller?.holdsFinishedScreen == true {
+                        playing
+                    } else {
+                        GameResultView(viewModel: viewModel, session: session, game: game)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
                 case .abandoned:
                     abandoned
                         .transition(.opacity)

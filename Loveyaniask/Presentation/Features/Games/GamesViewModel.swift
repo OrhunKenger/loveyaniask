@@ -91,9 +91,9 @@ final class GamesViewModel {
 
     /// Davet at. Başarılıysa true.
     @discardableResult
-    func invite(game: GameInfo, prize: String?) async -> Bool {
+    func invite(game: GameInfo, prize: String?, options: [String: Double] = [:]) async -> Bool {
         await perform {
-            let match = try await repository.invite(gameKey: game.id, prize: prize, rematchOf: nil)
+            let match = try await repository.invite(gameKey: game.id, prize: prize, rematchOf: nil, options: options)
             pushSender.send(
                 to: currentUser.partner,
                 title: "🎮 \(currentUser.firstName) seni oyuna çağırıyor",
@@ -126,7 +126,7 @@ final class GamesViewModel {
     func requestRematch() async {
         guard let finished = session?.match, finished.status == .finished else { return }
         await perform {
-            let match = try await repository.invite(gameKey: finished.gameKey, prize: finished.prize, rematchOf: finished.id)
+            let match = try await repository.invite(gameKey: finished.gameKey, prize: finished.prize, rematchOf: finished.id, options: finished.options)
             pushSender.send(
                 to: currentUser.partner,
                 title: "🔁 \(currentUser.firstName) rövanş istiyor",

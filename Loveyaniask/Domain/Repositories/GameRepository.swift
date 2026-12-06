@@ -56,7 +56,8 @@ protocol GameRepository: AnyObject {
     func refresh()
 
     func serverTime() async throws -> Date
-    func invite(gameKey: String, prize: String?, rematchOf: UUID?) async throws -> GameMatch
+    /// `options`: oyuna özel ayarlar (ör. ["digits": 6]); rövanşta boş verilirse sunucu öncekini kullanır.
+    func invite(gameKey: String, prize: String?, rematchOf: UUID?, options: [String: Double]) async throws -> GameMatch
     func accept(_ matchId: UUID) async throws -> GameMatch
     /// Davet edilen için "reddet", davet eden için "geri çek".
     func dismiss(_ matchId: UUID) async throws -> GameMatch

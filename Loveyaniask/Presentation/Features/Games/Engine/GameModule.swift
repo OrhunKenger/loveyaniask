@@ -30,6 +30,12 @@ protocol GameController: AnyObject {
     func makeView() -> AnyView
     /// Pes etme / kopma anında sunucuya yazılacak anlık puanlar.
     var currentScores: [UserProfile: Int] { get }
+    /// Maç bittikten sonra oyun ekranı açık kalsın mı (oyuncu "Devam" deyene kadar).
+    var holdsFinishedScreen: Bool { get }
+}
+
+extension GameController {
+    var holdsFinishedScreen: Bool { false }
 }
 
 protocol GameModule {

@@ -90,6 +90,10 @@ final class AnagramController: GameController {
     private(set) var accepted: Accepted?
     private(set) var winner: UserProfile?
     private(set) var isDecided = false
+    /// Bitişte iki tarafın kelimeleri, oyuncu "Devam" deyene kadar ekranda kalır.
+    private(set) var summaryDismissed = false
+    /// Şu an harf girilebilir mi (döngü günceller; ekran saat başına yeniden çizilmesin).
+    private(set) var isOpen = false
 
     @ObservationIgnored private weak var session: GameSession?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
@@ -150,6 +154,15 @@ final class AnagramController: GameController {
 
     var currentScores: [UserProfile: Int] {
         [me: score(of: me), opponent: score(of: opponent)]
+    }
+
+    var holdsFinishedScreen: Bool { isDecided && !summaryDismissed }
+
+    /// Sonuç sunucuya yazıldı mı (Devam düğmesi o zaman açılır).
+    var isResultWritten: Bool { session?.phase == .finished }
+
+    func dismissSummary() {
+        summaryDismissed = true
     }
 
     // MARK: Puan
@@ -234,6 +247,7 @@ final class AnagramController: GameController {
         picked = []
         session?.send("done", AnagramDone(ms: Int((now.timeIntervalSince(startDate) * 1000).rounded())))
         decideIfPossible(now)
+        refreshOpen(now)
     }
 
     private func receive(_ item: AnagramFound, from user: UserProfile) {
@@ -253,9 +267,16 @@ final class AnagramController: GameController {
 
     private func runLoop() async {
         while !Task.isCancelled {
-            decideIfPossible(Date())
-            try? await Task.sleep(for: .milliseconds(250))
+            let now = Date()
+            decideIfPossible(now)
+            refreshOpen(now)
+            try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    private func refreshOpen(_ now: Date) {
+        let open = canPlay(at: now)
+        if open != isOpen { isOpen = open }
     }
 
     private func decideIfPossible(_ now: Date) {
@@ -266,6 +287,7 @@ final class AnagramController: GameController {
         let theirs = score(of: opponent)
         winner = mine == theirs ? nil : (mine > theirs ? me : opponent)
         isDecided = true
+        isOpen = false
         picked = []
         let grace: TimeInterval = me == session.match.inviter ? 0.6 : 4
         tasks.append(Task { [weak self] in
@@ -309,11 +331,12 @@ struct AnagramView: View {
     @State private var shakes = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 10)) { context in
-            let now = context.date
-            let playable = controller.canPlay(at: now)
-            VStack(spacing: 14) {
-                AnagramHeader(controller: controller, now: now)
+        let playable = controller.isOpen
+        VStack(spacing: 14) {
+            TimelineView(.animation(minimumInterval: 1.0 / 10)) { context in
+                AnagramHeader(controller: controller, now: context.date)
+            }
+            Group {
                 if controller.loadState == .ready {
                     AnagramFoundList(controller: controller)
                     feedbackLine
@@ -343,10 +366,10 @@ struct AnagramView: View {
                     Spacer()
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 18)
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 18)
         .overlay {
             if controller.isDecided {
                 AnagramDoneView(controller: controller)
@@ -397,9 +420,9 @@ struct AnagramView: View {
             ForEach(0..<max(controller.letters.count, 7), id: \.self) { i in
                 let char: Character? = i < word.count ? word[i] : nil
                 Text(char.map { String($0) } ?? "")
-                    .font(.system(size: 24, weight: .heavy, design: .rounded))
+                    .font(.system(size: 28, weight: .heavy, design: .rounded))
                     .foregroundStyle(AppColors.ink)
-                    .frame(width: 38, height: 46)
+                    .frame(width: 42, height: 54)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(char == nil ? AnyShapeStyle(AppColors.textPrimary.opacity(0.06)) : AnyShapeStyle(AppColors.paper))
@@ -412,30 +435,42 @@ struct AnagramView: View {
 
     // MARK: Harf taşları
 
+    /// Harfler iki sırada (4 + 3), büyük daireler.
     private func letterTiles(enabled: Bool) -> some View {
-        HStack(spacing: 8) {
-            ForEach(Array(controller.letters.enumerated()), id: \.offset) { index, letter in
-                let used = controller.picked.contains(index)
-                Button {
-                    controller.tapLetter(index)
-                } label: {
-                    Text(WordBook.upper(String(letter)))
-                        .font(.system(size: 24, weight: .heavy, design: .rounded))
-                        .foregroundStyle(used ? AppColors.textTertiary : AppColors.ink)
-                        .frame(maxWidth: .infinity)
-                        .aspectRatio(1, contentMode: .fit)
-                        .background(
-                            Circle().fill(used ? AnyShapeStyle(AppColors.glassFill) : AnyShapeStyle(AppColors.sunsetGradient))
-                        )
-                        .shadow(color: AppColors.coral.opacity(used ? 0 : 0.35), radius: 10, y: 5)
-                        .scaleEffect(used ? 0.86 : 1)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: used)
+        let count = controller.letters.count
+        let split = (count + 1) / 2
+        return VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                ForEach(0..<split, id: \.self) { index in
+                    tile(index, enabled: enabled)
                 }
-                .buttonStyle(PressableButtonStyle(scale: 0.88))
-                .disabled(!enabled || used)
+            }
+            HStack(spacing: 12) {
+                ForEach(split..<max(split, count), id: \.self) { index in
+                    tile(index, enabled: enabled)
+                }
             }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.75), value: controller.letters)
+    }
+
+    private func tile(_ index: Int, enabled: Bool) -> some View {
+        let used = controller.picked.contains(index)
+        let letter = controller.letters.indices.contains(index) ? controller.letters[index] : " "
+        return Text(WordBook.upper(String(letter)))
+            .font(.system(size: 36, weight: .black, design: .rounded))
+            .foregroundStyle(used ? AppColors.textTertiary : AppColors.ink)
+            .frame(width: 74, height: 74)
+            .background(
+                Circle().fill(used ? AnyShapeStyle(AppColors.glassFill) : AnyShapeStyle(AppColors.sunsetGradient))
+            )
+            .overlay(Circle().strokeBorder(AppColors.glassStroke, lineWidth: used ? 1 : 0))
+            .shadow(color: AppColors.coral.opacity(used ? 0 : 0.4), radius: 12, y: 6)
+            .scaleEffect(used ? 0.86 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: used)
+            .instantPress(enabled: enabled && !used, scale: 0.85) {
+                controller.tapLetter(index)
+            }
     }
 
     // MARK: Düğmeler
@@ -445,10 +480,7 @@ struct AnagramView: View {
         return HStack(spacing: 10) {
             iconButton("arrow.triangle.2.circlepath", enabled: enabled) { controller.shuffle() }
             iconButton("delete.left.fill", enabled: enabled && !controller.picked.isEmpty) { controller.deleteLast() }
-            Button {
-                controller.submit()
-            } label: {
-                Text("Gönder")
+            Text("Gönder")
                     .font(.system(size: 17, weight: .heavy))
                     .foregroundStyle(ready ? AppColors.ink : AppColors.textTertiary)
                     .frame(maxWidth: .infinity)
@@ -457,9 +489,7 @@ struct AnagramView: View {
                         Capsule().fill(ready ? AnyShapeStyle(AppColors.sunsetGradient) : AnyShapeStyle(AppColors.glassFill))
                     )
                     .shadow(color: AppColors.coral.opacity(ready ? 0.4 : 0), radius: 12, y: 6)
-            }
-            .buttonStyle(PressableButtonStyle(scale: 0.94))
-            .disabled(!ready)
+                    .instantPress(enabled: ready, scale: 0.94) { controller.submit() }
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: ready)
             Button {
                 controller.finishEarly()
@@ -477,15 +507,12 @@ struct AnagramView: View {
     }
 
     private func iconButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(AppColors.textPrimary.opacity(enabled ? 1 : 0.35))
-                .frame(width: 54, height: 54)
-                .glassEffect(.regular.interactive(), in: Circle())
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.9))
-        .disabled(!enabled)
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(AppColors.textPrimary.opacity(enabled ? 1 : 0.35))
+            .frame(width: 54, height: 54)
+            .glassEffect(.regular, in: Circle())
+            .instantPress(enabled: enabled, scale: 0.88, action: action)
     }
 }
 
@@ -594,8 +621,16 @@ private struct AnagramFoundList: View {
 private struct AnagramDoneView: View {
     let controller: AnagramController
 
+    private var title: String {
+        guard let winner = controller.winner else { return "Berabere 🤝" }
+        return winner == controller.me ? "Kazandın! 🏆" : "\(winner.firstName) kazandı"
+    }
+
     var body: some View {
         VStack(spacing: 16) {
+            Text(title)
+                .font(.system(size: 28, weight: .heavy))
+                .foregroundStyle(controller.winner == controller.me ? AnyShapeStyle(AppColors.sunsetGradient) : AnyShapeStyle(AppColors.textPrimary))
             VStack(spacing: 6) {
                 Text("7 HARFLİ KELİME")
                     .font(.system(size: 12, weight: .heavy))
@@ -613,13 +648,26 @@ private struct AnagramDoneView: View {
                 column(controller.opponent)
             }
             .frame(maxHeight: 360)
-            HStack(spacing: 8) {
-                ProgressView().tint(AppColors.apricot)
-                Text("Sonuçlar yazılıyor…")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(AppColors.textPrimary)
+            if controller.isResultWritten {
+                Text("Devam")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(AppColors.ink)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Capsule().fill(AppColors.sunsetGradient))
+                    .shadow(color: AppColors.coral.opacity(0.4), radius: 14, y: 8)
+                    .instantPress(scale: 0.96) { controller.dismissSummary() }
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().tint(AppColors.apricot)
+                    Text("Sonuçlar yazılıyor…")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(AppColors.textPrimary)
+                }
             }
         }
+        .animation(.spring(response: 0.4, dampingFraction: 0.75), value: controller.isResultWritten)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppColors.plum.opacity(0.92))

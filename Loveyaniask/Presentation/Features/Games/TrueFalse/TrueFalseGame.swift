@@ -478,10 +478,7 @@ private struct TrueFalseRoundView: View {
         let color = value ? TFColors.yes : TFColors.no
         let locked = myAnswer != nil
         let selected = myAnswer?.choice == value
-        return Button {
-            controller.answer(value)
-        } label: {
-            VStack(spacing: 8) {
+        return VStack(spacing: 8) {
                 Image(systemName: value ? "checkmark" : "xmark")
                     .font(.system(size: 30, weight: .heavy))
                 Text(value ? "Doğru" : "Yanlış")
@@ -501,9 +498,7 @@ private struct TrueFalseRoundView: View {
             .shadow(color: color.opacity(selected ? 0.5 : 0), radius: 16, y: 8)
             .scaleEffect(selected ? 1.04 : (locked ? 0.95 : 1))
             .opacity(locked && !selected ? 0.4 : 1)
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.94))
-        .disabled(locked)
+            .instantPress(enabled: !locked, scale: 0.94) { controller.answer(value) }
         .animation(.spring(response: 0.35, dampingFraction: 0.6), value: selected)
         .sensoryFeedback(.impact(weight: .medium), trigger: selected)
     }

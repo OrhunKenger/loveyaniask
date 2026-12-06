@@ -32,9 +32,10 @@ nonisolated struct GameMatchRow: Decodable, Sendable {
     let scores: [String: Int]
     let details: [String: Double]
     let endReason: String?
+    let options: [String: Double]?
 
     enum CodingKeys: String, CodingKey {
-        case id, status, prize, seed, scores, details
+        case id, status, prize, seed, scores, details, options
         case gameKey = "game_key"
         case inviterKey = "inviter_key"
         case inviteeKey = "invitee_key"
@@ -57,6 +58,7 @@ nonisolated private struct InviteParams: Encodable, Sendable {
     let p_game_key: String
     let p_prize: String?
     let p_rematch_of: UUID?
+    let p_options: [String: Double]
 }
 
 nonisolated private struct FinishParams: Encodable, Sendable {
@@ -152,8 +154,8 @@ final class SupabaseGameRepository: GameRepository {
         }
     }
 
-    func invite(gameKey: String, prize: String?, rematchOf: UUID?) async throws -> GameMatch {
-        try await callMatch("game_invite", InviteParams(p_game_key: gameKey, p_prize: prize, p_rematch_of: rematchOf))
+    func invite(gameKey: String, prize: String?, rematchOf: UUID?, options: [String: Double]) async throws -> GameMatch {
+        try await callMatch("game_invite", InviteParams(p_game_key: gameKey, p_prize: prize, p_rematch_of: rematchOf, p_options: options))
     }
 
     func accept(_ matchId: UUID) async throws -> GameMatch {
@@ -281,7 +283,8 @@ final class SupabaseGameRepository: GameRepository {
             winner: r.winnerKey.flatMap(UserProfile.init(rawValue:)),
             scores: scores,
             details: r.details,
-            endReason: r.endReason.flatMap(GameEndReason.init(rawValue:))
+            endReason: r.endReason.flatMap(GameEndReason.init(rawValue:)),
+            options: r.options ?? [:]
         )
     }
 }

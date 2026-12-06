@@ -46,6 +46,12 @@ struct GameMatch: Identifiable, Equatable {
     /// Oyuna özel sayısal istatistikler (doğru sayısı, süre vb.).
     let details: [String: Double]
     let endReason: GameEndReason?
+    /// Oyuna özel ayarlar (daveti gönderen seçer), ör. ["digits": 6].
+    let options: [String: Double]
+
+    func option(_ key: String) -> Int? {
+        options[key].map { Int($0) }
+    }
 
     func involves(_ user: UserProfile) -> Bool {
         inviter == user || invitee == user

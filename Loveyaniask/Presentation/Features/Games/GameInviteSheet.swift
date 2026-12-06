@@ -15,6 +15,8 @@ struct GameInviteSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var prize = ""
+    /// Kasa Kırıcı: şifrenin hane sayısı.
+    @State private var digits = SafeCrackerController.defaultDigits
     @State private var planeFlying = false
     @State private var planeVisible = false
     @FocusState private var prizeFocused: Bool
@@ -62,6 +64,12 @@ struct GameInviteSheet: View {
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(AppColors.paper))
             .disabled(viewModel.outgoingInvite != nil)
 
+            if game.id == SafeCrackerGame.key {
+                digitPicker
+                    .padding(.top, 12)
+                    .disabled(viewModel.outgoingInvite != nil)
+            }
+
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 VStack(spacing: 0) {
                     actionArea
@@ -94,7 +102,7 @@ struct GameInviteSheet: View {
             }
         }
         .background(AppColors.plum)
-        .presentationDetents([.height(450)])
+        .presentationDetents([.height(game.id == SafeCrackerGame.key ? 520 : 450)])
         .presentationDragIndicator(.visible)
         .onAppear { viewModel.errorMessage = nil }
         // Davet kabul edildi → oda açıldı; sayfa yolu açsın.
@@ -152,7 +160,8 @@ struct GameInviteSheet: View {
         prizeFocused = false
         let trimmed = prize.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
-            let ok = await viewModel.invite(game: game, prize: trimmed.isEmpty ? nil : trimmed)
+            let options: [String: Double] = game.id == SafeCrackerGame.key ? ["digits": Double(digits)] : [:]
+            let ok = await viewModel.invite(game: game, prize: trimmed.isEmpty ? nil : trimmed, options: options)
             guard ok else { return }
             planeVisible = true
             withAnimation(.timingCurve(0.5, 0, 0.3, 1, duration: 1.1)) { planeFlying = true }
@@ -163,6 +172,43 @@ struct GameInviteSheet: View {
     }
 
     // MARK: - Parçalar
+
+    private var digitPicker: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "number")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(AppColors.apricot)
+            Text("Hane sayısı")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(AppColors.textPrimary)
+            Spacer(minLength: 0)
+            stepButton("minus", enabled: digits > SafeCrackerController.digitRange.lowerBound) { digits -= 1 }
+            Text("\(digits)")
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppColors.textPrimary)
+                .contentTransition(.numericText())
+                .animation(.snappy, value: digits)
+                .frame(minWidth: 30)
+            stepButton("plus", enabled: digits < SafeCrackerController.digitRange.upperBound) { digits += 1 }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(AppColors.textPrimary.opacity(0.07)))
+        .sensoryFeedback(.selection, trigger: digits)
+    }
+
+    private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundStyle(AppColors.textPrimary.opacity(enabled ? 1 : 0.3))
+                .frame(width: 36, height: 36)
+                .glassEffect(.regular.interactive(), in: Circle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .disabled(!enabled)
+    }
 
     private func sendLabel(_ title: String, enabled: Bool) -> some View {
         Text(title)
