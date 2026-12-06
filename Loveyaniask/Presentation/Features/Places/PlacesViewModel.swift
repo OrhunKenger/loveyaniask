@@ -90,7 +90,7 @@ final class PlacesViewModel {
     // MARK: - Ekleme / silme / puan
 
     func add(name: String, latitude: Double, longitude: Double, rating: Int, note: String, dateVisited: Date, imageData: Data?, visited: Bool = true) {
-        addPlaceUseCase.execute(
+        let id = addPlaceUseCase.execute(
             name: name,
             latitude: latitude,
             longitude: longitude,
@@ -102,6 +102,13 @@ final class PlacesViewModel {
             visited: visited
         )
         // Repository optimistik güncelleyip observer'ı tetikler; reload() gereksiz.
+        pushSender.send(
+            to: currentUser.partner,
+            title: "\(currentUser.firstName) haritaya bir yer ekledi 📍",
+            body: "\(name) · sen de puanla",
+            dedupeKey: "add.place.\(id.uuidString)",
+            link: "place/\(id.uuidString)"
+        )
     }
 
     /// "Gittik ✓" — hayal listesindeki mekanı gittiğimize taşır.

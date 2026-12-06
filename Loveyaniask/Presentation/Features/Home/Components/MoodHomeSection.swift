@@ -2,9 +2,9 @@
 //  MoodHomeSection.swift
 //  Loveyaniask
 //
-//  Ana sayfada bugünün ruh hali: iki yarım kart (Sen · partner) + altta yana
-//  kayan çipler. Çipe dokununca emoji zıplayarak değişir, kalpler fışkırır.
-//  "Takvim" tam aylık ruh hali takvimini açar.
+//  Ana sayfada bugünün ruh hali: iki yarım kart (Sen · partner). Kendi kartına
+//  ya da alttaki düğmeye dokununca bütün haller ızgarada açılır; seçince ikon
+//  zıplayarak değişir, kalpler fışkırır. "Takvim" aylık takvimi açar.
 //
 
 import SwiftUI
@@ -12,6 +12,7 @@ import SwiftUI
 struct MoodHomeSection: View {
     @Bindable var viewModel: MoodViewModel
     @State private var showingCalendar = false
+    @State private var showingPicker = false
     @State private var popTrigger = 0
     @State private var burst = 0
 
@@ -29,7 +30,7 @@ struct MoodHomeSection: View {
             VStack(spacing: 14) {
                 HStack(spacing: 12) {
                     whoCell(
-                        emoji: myMood?.emoji ?? "🫥",
+                        mood: myMood,
                         name: "Sen",
                         label: myMood?.label ?? "Seçmedin",
                         highlighted: true
@@ -44,34 +45,52 @@ struct MoodHomeSection: View {
                         }
                     }
                     .heartBurst(trigger: burst)
+                    .contentShape(Rectangle())
+                    .onTapGesture { showingPicker = true }
 
                     whoCell(
-                        emoji: partnerMood?.emoji ?? "🫥",
+                        mood: partnerMood,
                         name: viewModel.partnerLabel,
                         label: partnerMood?.label ?? "Henüz paylaşmadı",
                         highlighted: false
                     )
                 }
 
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Mood.displayOrder) { mood in
-                                chip(mood, selected: myMood == mood)
-                                    .id(mood)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 4)
+                Button {
+                    showingPicker = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: myMood == nil ? "plus" : "arrow.triangle.2.circlepath")
+                            .font(.system(size: 14, weight: .bold))
+                        Text(myMood == nil ? "Nasıl hissediyorsun?" : "Değiştir")
+                            .font(.system(size: 15, weight: .semibold))
                     }
-                    .padding(.horizontal, -16)
-                    .onAppear {
-                        if let myMood { proxy.scrollTo(myMood, anchor: .center) }
+                    .foregroundStyle(myMood == nil ? AppColors.ink : AppColors.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background {
+                        if myMood == nil {
+                            Capsule().fill(AppColors.sunsetGradient)
+                        } else {
+                            Capsule().fill(AppColors.textPrimary.opacity(0.07))
+                        }
                     }
                 }
+                .buttonStyle(PressableButtonStyle())
             }
             .sunsetCard()
             .padding(.bottom, 22)
+        }
+        .sheet(isPresented: $showingPicker) {
+            MoodPickerSheet(selected: myMood) { mood in
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
+                    viewModel.setMood(date: today, partner: .me, mood: mood)
+                }
+                popTrigger += 1
+                burst += 1
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showingCalendar) {
             NavigationStack {
@@ -87,11 +106,10 @@ struct MoodHomeSection: View {
         }
     }
 
-    private func whoCell(emoji: String, name: String, label: String, highlighted: Bool) -> some View {
+    private func whoCell(mood: Mood?, name: String, label: String, highlighted: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return VStack(spacing: 0) {
-            Text(emoji)
-                .font(.system(size: 46))
+            MoodIcon(mood: mood, size: 54)
             Text(name)
                 .font(.system(size: 13))
                 .foregroundStyle(AppColors.textSecondary)
@@ -99,8 +117,9 @@ struct MoodHomeSection: View {
             Text(label)
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(AppColors.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.75)
                 .padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
@@ -120,38 +139,5 @@ struct MoodHomeSection: View {
             }
         }
         .overlay(shape.stroke(AppColors.textPrimary.opacity(0.08), lineWidth: 1))
-    }
-
-    private func chip(_ mood: Mood, selected: Bool) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                viewModel.setMood(date: today, partner: .me, mood: mood)
-            }
-            popTrigger += 1
-            burst += 1
-        } label: {
-            HStack(spacing: 6) {
-                Text(mood.emoji)
-                Text(mood.label)
-                    .fontWeight(selected ? .bold : .regular)
-            }
-            .font(.system(size: 14))
-            .foregroundStyle(selected ? AppColors.ink : AppColors.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                if selected {
-                    Capsule()
-                        .fill(AppColors.sunsetGradient)
-                        .shadow(color: AppColors.coral.opacity(0.4), radius: 9, y: 6)
-                } else {
-                    Capsule().fill(AppColors.textPrimary.opacity(0.06))
-                }
-            }
-            .overlay(
-                Capsule().stroke(selected ? Color.clear : AppColors.textPrimary.opacity(0.1), lineWidth: 1)
-            )
-        }
-        .buttonStyle(PressableButtonStyle())
     }
 }

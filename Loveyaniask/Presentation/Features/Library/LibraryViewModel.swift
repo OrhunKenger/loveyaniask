@@ -119,12 +119,20 @@ final class LibraryViewModel {
     // MARK: - Aksiyonlar
 
     func add(_ result: LibrarySearchResult) {
-        addUseCase.execute(
+        let kind = selectedKind
+        let id = addUseCase.execute(
             title: result.title,
-            kind: selectedKind,
+            kind: kind,
             posterURL: result.posterURL,
             overview: result.overview,
             addedBy: currentUser.rawValue
+        )
+        pushSender.send(
+            to: currentUser.partner,
+            title: "\(currentUser.firstName) yeni bir \(kind.label.lowercased(with: Locale(identifier: "tr_TR"))) ekledi \(kind.emoji)",
+            body: "\(result.title) · hemen puanla",
+            dedupeKey: "add.library.\(id.uuidString)",
+            link: "library/\(id.uuidString)"
         )
     }
 

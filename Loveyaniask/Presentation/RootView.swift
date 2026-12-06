@@ -15,6 +15,7 @@ struct RootView: View {
     /// Hazır grafiği alıyoruz (bkz. AppViewModels).
     private let vm: AppViewModels
     @State private var selectedTab: AppTab = .home
+    @Environment(\.scenePhase) private var scenePhase
 
     private let onSignOut: () -> Void
 
@@ -41,6 +42,14 @@ struct RootView: View {
             }
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: vm.games.session?.match.id)
+        .onChange(of: DeepLinkRouter.shared.pending, initial: true) { _, link in
+            if let link { selectedTab = link.tab }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active {
+                Task { await DailyNudges.refresh() }
+            }
+        }
     }
 
     private var tabs: some View {

@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        DailyNudges.registerCategories()
         application.registerForRemoteNotifications()
         return true
     }
@@ -40,5 +41,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
+    }
+
+    /// Bildirimin içinden seçilen ruh hali / yazılan not (uygulama açılmadan).
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let link = response.notification.request.content.userInfo["link"] as? String,
+           let deepLink = DeepLink(link) {
+            DeepLinkRouter.shared.pending = deepLink
+        }
+        await DailyNudges.handle(response)
     }
 }

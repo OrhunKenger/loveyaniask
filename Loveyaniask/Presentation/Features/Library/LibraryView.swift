@@ -16,7 +16,6 @@ struct LibraryView: View {
     let isActive: Bool
 
     @Namespace private var coverNS
-    @Namespace private var segmentNS
     @State private var detailId: UUID?
 
     init(viewModel: LibraryViewModel, isActive: Bool) {
@@ -82,6 +81,20 @@ struct LibraryView: View {
             if let detailId, !items.contains(where: { $0.id == detailId }) {
                 self.detailId = nil
             }
+            openDeepLinkIfReady()
+        }
+        .onChange(of: DeepLinkRouter.shared.pending, initial: true) { _, _ in
+            openDeepLinkIfReady()
+        }
+    }
+
+    /// Bildirimden gelindiyse öğe yüklenince detayını (puanlama) aç.
+    private func openDeepLinkIfReady() {
+        guard case .library(let id) = DeepLinkRouter.shared.pending,
+              viewModel.items.contains(where: { $0.id == id }) else { return }
+        DeepLinkRouter.shared.pending = nil
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) {
+            detailId = id
         }
     }
 
@@ -124,38 +137,12 @@ struct LibraryView: View {
     ]
 
     private var segment: some View {
-        HStack(spacing: 0) {
-            ForEach(filterOptions) { option in
-                let selected = viewModel.filter == option.kind
-                Text(option.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(selected ? AppColors.textPrimary : AppColors.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background {
-                        if selected {
-                            Capsule()
-                                .fill(AppColors.textPrimary.opacity(0.15))
-                                .overlay(
-                                    Capsule()
-                                        .stroke(
-                                            LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom),
-                                            lineWidth: 1
-                                        )
-                                )
-                                .matchedGeometryEffect(id: "knob", in: segmentNS)
-                        }
-                    }
-                    .contentShape(Capsule())
-                    .onTapGesture {
-                        withAnimation(.spring(response: 0.5, dampingFraction: 0.68)) {
-                            viewModel.filter = option.kind
-                        }
-                    }
-            }
+        GlassSegmentedControl(
+            options: filterOptions.map { GlassSegmentedControl<LibraryKind?>.Option(value: $0.kind, title: $0.title) },
+            selection: viewModel.filter
+        ) { kind in
+            viewModel.filter = kind
         }
-        .padding(4)
-        .glassEffect(.regular, in: Capsule())
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 18)

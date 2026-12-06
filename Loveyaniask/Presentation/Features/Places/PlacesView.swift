@@ -25,7 +25,6 @@ struct PlacesView: View {
         zoom: 9.6,
         pitch: 30
     )
-    @Namespace private var segmentNS
 
     init(viewModel: PlacesViewModel, isActive: Bool) {
         _viewModel = State(initialValue: viewModel)
@@ -87,6 +86,12 @@ struct PlacesView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 8)
         }
+        .onChange(of: viewModel.places.map(\.id)) { _, _ in
+            openDeepLinkIfReady()
+        }
+        .onChange(of: DeepLinkRouter.shared.pending, initial: true) { _, _ in
+            openDeepLinkIfReady()
+        }
         .sheet(isPresented: $viewModel.showingAdd) {
             AddPlaceSheet(viewModel: viewModel, wishlist: !showVisited)
         }
@@ -107,43 +112,23 @@ struct PlacesView: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                segmentOption(title: "Gittiğimiz", count: viewModel.visitedPlaces.count, value: true)
-                segmentOption(title: "Gideceğiz", count: viewModel.wishlistPlaces.count, value: false)
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.and.ellipse")
+                    .foregroundStyle(AppColors.apricot)
+                Text("Gittiğimiz yerler")
+                Text("\(viewModel.visitedPlaces.count)")
+                    .opacity(0.7)
+                    .contentTransition(.numericText())
+                Spacer(minLength: 0)
             }
-            .padding(4)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(AppColors.textPrimary)
+            .padding(.horizontal, 16)
+            .frame(height: 44)
             .glassEffect(.regular, in: Capsule())
 
             roundButton("list.bullet") { showingList = true }
             roundButton("plus") { viewModel.showingAdd = true }
-        }
-    }
-
-    private func segmentOption(title: String, count: Int, value: Bool) -> some View {
-        let selected = showVisited == value
-        return HStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-            Text("\(count)")
-                .font(.system(size: 12, weight: .semibold))
-                .opacity(0.7)
-        }
-        .foregroundStyle(selected ? AppColors.textPrimary : AppColors.textSecondary)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 9)
-        .background {
-            if selected {
-                Capsule()
-                    .fill(AppColors.textPrimary.opacity(0.16))
-                    .matchedGeometryEffect(id: "knob", in: segmentNS)
-            }
-        }
-        .contentShape(Capsule())
-        .onTapGesture {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.68)) {
-                showVisited = value
-                viewModel.selectedPlace = nil
-            }
         }
     }
 
@@ -240,6 +225,15 @@ struct PlacesView: View {
         withViewportAnimation(.fly) {
             viewport = .camera(center: center, zoom: 14.5, pitch: 50)
         }
+    }
+
+    /// Bildirimden gelindiyse yer yüklenince kartını (puanlama) aç.
+    private func openDeepLinkIfReady() {
+        guard case .place(let id) = DeepLinkRouter.shared.pending,
+              let place = viewModel.place(by: id) else { return }
+        DeepLinkRouter.shared.pending = nil
+        if place.visited != showVisited { showVisited = place.visited }
+        open(place)
     }
 
     private func closePlace() {

@@ -28,6 +28,7 @@ final class QuickNotesViewModel {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         repository.addNote(text: trimmed, authorKey: currentUser.rawValue)
+        DailyNudges.clearToday(mood: false)
     }
 
     func delete(_ note: QuickNote) {

@@ -18,7 +18,8 @@ struct ObserveLibraryUseCase {
 struct AddLibraryItemUseCase {
     private let repository: LibraryRepository
     init(repository: LibraryRepository) { self.repository = repository }
-    func execute(title: String, kind: LibraryKind, posterURL: String?, overview: String, addedBy: String) {
+    @discardableResult
+    func execute(title: String, kind: LibraryKind, posterURL: String?, overview: String, addedBy: String) -> UUID {
         let item = LibraryItem(
             id: UUID(),
             title: title,
@@ -32,6 +33,7 @@ struct AddLibraryItemUseCase {
             addedAt: Date()
         )
         repository.add(item)
+        return item.id
     }
 }
 

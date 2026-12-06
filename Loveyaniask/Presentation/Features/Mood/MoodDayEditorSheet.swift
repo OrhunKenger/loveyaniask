@@ -56,6 +56,7 @@ private struct PartnerMoodCard: View {
     let editable: Bool
 
     @State private var pickerItem: PhotosPickerItem?
+    @State private var showingMoodPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
@@ -81,35 +82,29 @@ private struct PartnerMoodCard: View {
     // MARK: - Düzenlenebilir (kendi kartın)
 
     private var moodMenu: some View {
-        Menu {
-            ForEach(Mood.displayOrder) { mood in
-                Button {
-                    viewModel.setMood(date: date, partner: partner, mood: mood)
-                } label: {
-                    HStack(spacing: 6) {
-                        EmojiIcon(emoji: mood.emoji, size: 18)
-                        Text(mood.label)
-                    }
-                }
-            }
+        Button {
+            showingMoodPicker = true
         } label: {
-            HStack {
-                if let mood = viewModel.mood(for: date, partner: partner) {
-                    EmojiIcon(emoji: mood.emoji, size: 18)
-                    Text(mood.label)
-                        .foregroundStyle(AppColors.textPrimary)
-                } else {
-                    Text("Ruh hali seç")
-                        .foregroundStyle(AppColors.textSecondary)
-                }
+            HStack(spacing: 10) {
+                let mood = viewModel.mood(for: date, partner: partner)
+                MoodIcon(mood: mood, size: 30)
+                Text(mood?.label ?? "Ruh hali seç")
+                    .foregroundStyle(mood == nil ? AppColors.textSecondary : AppColors.textPrimary)
                 Spacer()
-                Image(systemName: "chevron.down")
+                Image(systemName: "square.grid.2x2")
                     .font(.subheadline)
                     .foregroundStyle(AppColors.textSecondary)
             }
             .padding()
             .background(AppColors.background)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
+        .sheet(isPresented: $showingMoodPicker) {
+            MoodPickerSheet(selected: viewModel.mood(for: date, partner: partner)) { mood in
+                viewModel.setMood(date: date, partner: partner, mood: mood)
+            }
+            .presentationDetents([.large])
         }
     }
 
@@ -152,7 +147,7 @@ private struct PartnerMoodCard: View {
     private var readOnlyMood: some View {
         HStack {
             if let mood = viewModel.mood(for: date, partner: partner) {
-                EmojiIcon(emoji: mood.emoji, size: 18)
+                MoodIcon(mood: mood, size: 30)
                 Text(mood.label)
                     .foregroundStyle(AppColors.textPrimary)
             } else {

@@ -16,6 +16,7 @@ struct AddPlaceUseCase {
         self.photoStore = photoStore
     }
 
+    @discardableResult
     func execute(
         name: String,
         latitude: Double,
@@ -26,7 +27,7 @@ struct AddPlaceUseCase {
         dateVisited: Date,
         imageData: Data?,
         visited: Bool
-    ) {
+    ) -> UUID {
         var fileName: String?
         if let imageData {
             fileName = photoStore.save(imageData: imageData)
@@ -47,5 +48,6 @@ struct AddPlaceUseCase {
             visited: visited
         )
         repository.add(place)
+        return place.id
     }
 }

@@ -2,7 +2,8 @@
 //
 // Uygulama, giriş yapmış kullanıcının oturumuyla çağırır:
 //   POST /functions/v1/send-push
-//   { "targetKey": "sevval", "title": "...", "body": "...", "dedupeKey": "mood.orhun" }
+//   { "targetKey": "sevval", "title": "...", "body": "...", "dedupeKey": "mood.orhun",
+//     "link": "library/<uuid>" }   ← isteğe bağlı: dokununca açılacak ekran
 //
 // Akış: çağıranın iki üyeden biri olduğu doğrulanır → aynı dedupeKey son
 // DEDUPE_SECONDS içinde gönderildiyse atlanır → hedefin bütün cihaz
@@ -30,6 +31,7 @@ const APNS_BUNDLE_ID = Deno.env.get("APNS_BUNDLE_ID") ?? "";
 const APNS_HOST = Deno.env.get("APNS_HOST") ?? "api.push.apple.com";
 
 const MEMBER_KEYS = new Set(["orhun", "sevval"]);
+const LINK_PATTERN = /^(library|place)\/[0-9a-fA-F-]{36}$/;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -89,6 +91,7 @@ async function sendToDevice(
   deviceToken: string,
   title: string,
   body: string,
+  link?: string,
 ): Promise<{ ok: boolean; status: number; reason?: string }> {
   const res = await fetch(`https://${APNS_HOST}/3/device/${deviceToken}`, {
     method: "POST",
@@ -99,7 +102,10 @@ async function sendToDevice(
       "apns-priority": "10",
       "content-type": "application/json",
     },
-    body: JSON.stringify({ aps: { alert: { title, body }, sound: "default" } }),
+    body: JSON.stringify({
+      aps: { alert: { title, body }, sound: "default" },
+      ...(link ? { link } : {}),
+    }),
   });
   if (res.ok) {
     await res.body?.cancel();
@@ -125,18 +131,19 @@ Deno.serve(async (req) => {
   const authHeader = req.headers.get("Authorization") ?? "";
   if (!authHeader.startsWith("Bearer ")) return json(401, { error: "auth" });
 
-  let payload: { targetKey?: string; title?: string; body?: string; dedupeKey?: string };
+  let payload: { targetKey?: string; title?: string; body?: string; dedupeKey?: string; link?: string };
   try {
     payload = await req.json();
   } catch {
     return json(400, { error: "json" });
   }
-  const { targetKey, title, body, dedupeKey } = payload;
+  const { targetKey, title, body, dedupeKey, link } = payload;
   if (
     typeof targetKey !== "string" || !MEMBER_KEYS.has(targetKey) ||
     typeof title !== "string" || title.length === 0 || title.length > 200 ||
     typeof body !== "string" || body.length > 1000 ||
-    typeof dedupeKey !== "string" || dedupeKey.length === 0 || dedupeKey.length > 200
+    typeof dedupeKey !== "string" || dedupeKey.length === 0 || dedupeKey.length > 200 ||
+    (link !== undefined && (typeof link !== "string" || !LINK_PATTERN.test(link)))
   ) {
     return json(400, { error: "params" });
   }
@@ -174,7 +181,7 @@ Deno.serve(async (req) => {
   if (!tokens || tokens.length === 0) return json(200, { sent: 0, devices: 0 });
 
   const results = await Promise.all(
-    tokens.map(async ({ apns_token }) => ({ apns_token, ...(await sendToDevice(apns_token, title, body)) })),
+    tokens.map(async ({ apns_token }) => ({ apns_token, ...(await sendToDevice(apns_token, title, body, link)) })),
   );
 
   // Artık geçerli olmayan token'ları temizle.

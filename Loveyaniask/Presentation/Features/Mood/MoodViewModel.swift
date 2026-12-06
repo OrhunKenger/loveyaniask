@@ -11,6 +11,11 @@ import Observation
 import UIKit
 
 /// Sheet'i tarihe göre açmak için Identifiable sarmalayıcı.
+struct MoodCount: Hashable {
+    let mood: Mood
+    let count: Int
+}
+
 struct CalendarDay: Identifiable {
     let id: String
     let date: Date
@@ -130,10 +135,11 @@ final class MoodViewModel {
         // ayrıca reload() çağırmaya gerek yok (çift güncelleme olurdu).
         setMoodUseCase.execute(date: date, partner: partner, mood: mood)
         if partner == .me, calendar.isDateInToday(date) {
+            DailyNudges.clearToday(mood: true)
             pushSender.send(
                 to: currentUser.partner,
                 title: "\(currentUser.firstName) ruh halini paylaştı",
-                body: "\(mood.emoji) \(mood.label)",
+                body: mood.label,
                 dedupeKey: "mood.\(currentUser.rawValue)"
             )
         }
@@ -160,6 +166,20 @@ final class MoodViewModel {
         if let date = calendar.date(byAdding: .month, value: 1, to: displayedMonth) {
             displayedMonth = date
         }
+    }
+
+    /// Gösterilen ayda en sık seçilen 3 hâl (gün sayısıyla).
+    func topMoods(partner: Partner) -> [MoodCount] {
+        let c = calendar.dateComponents([.year, .month], from: displayedMonth)
+        let prefix = String(format: "%04d-%02d-", c.year ?? 0, c.month ?? 0)
+        var counts: [Mood: Int] = [:]
+        for entry in entries where entry.partner == partner && entry.dayKey.hasPrefix(prefix) {
+            if let mood = entry.mood { counts[mood, default: 0] += 1 }
+        }
+        return counts
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key.label < $1.key.label }
+            .prefix(3)
+            .map { MoodCount(mood: $0.key, count: $0.value) }
     }
 
     // MARK: - Takvim ızgarası

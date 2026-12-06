@@ -11,13 +11,14 @@
 import Foundation
 
 final class SupabasePushNotificationSender: PushNotificationSender {
-    func send(to targetUser: UserProfile, title: String, body: String, dedupeKey: String) {
-        let payload = [
+    func send(to targetUser: UserProfile, title: String, body: String, dedupeKey: String, link: String?) {
+        var payload = [
             "targetKey": targetUser.rawValue,
             "title": title,
             "body": body,
             "dedupeKey": dedupeKey
         ]
+        if let link { payload["link"] = link }
         Task {
             do {
                 _ = try await SupabaseFunctions.call("send-push", body: payload)
