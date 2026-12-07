@@ -4,7 +4,7 @@
 //
 //  Partnere anlık (push) bildirim göndermek için Domain sözleşmesi.
 //  link verilirse bildirime dokununca uygulama o ekrana açılır
-//  (örn. "library/<uuid>", "place/<uuid>"; bkz. DeepLinkRouter).
+//  (örn. "library/<uuid>", "place/<uuid>", "food/<uuid>"; bkz. DeepLinkRouter).
 //
 
 import Foundation

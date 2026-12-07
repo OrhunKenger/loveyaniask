@@ -380,6 +380,10 @@ private struct GameTile: View {
     private var subtitle: String {
         guard game.isPlayable else { return game.isCoop ? "Ortak · yakında" : "Yakında" }
         guard record.played > 0 else { return game.isCoop ? "Ortak · oyna" : "Oyna" }
+        if game.id == SameWaveGame.key {
+            let best = SameWaveController.recordText(bestScore: record.bestScore(of: .orhun))
+            return "\(record.played) maç" + (best.map { " · \($0)" } ?? "")
+        }
         if game.isCoop { return "\(record.played) maç · en iyi \(record.bestScore(of: .orhun))" }
         return "O \(record.wins(of: .orhun)) – \(record.wins(of: .sevval)) Ş"
     }

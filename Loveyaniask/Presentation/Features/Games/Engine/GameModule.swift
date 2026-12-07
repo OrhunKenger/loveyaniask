@@ -51,7 +51,9 @@ enum GameCatalog {
         MemoryLadderGame.self,
         SafeCrackerGame.self,
         LastLetterGame.self,
-        AnagramGame.self
+        AnagramGame.self,
+        EstimateGame.self,
+        SameWaveGame.self
     ]
 
     static func module(for key: String) -> (any GameModule.Type)? {

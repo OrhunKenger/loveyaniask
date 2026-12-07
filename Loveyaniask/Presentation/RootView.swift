@@ -55,7 +55,7 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $selectedTab) {
             Tab(AppTab.archive.title, systemImage: AppTab.archive.systemImage, value: AppTab.archive) {
-                ArchiveView()
+                ArchiveView(viewModel: vm.archive)
             }
 
             Tab(AppTab.library.title, systemImage: AppTab.library.systemImage, value: AppTab.library) {
@@ -63,7 +63,7 @@ struct RootView: View {
             }
 
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
-                HomeView(viewModel: vm.home, quickNotesViewModel: vm.quickNotes, profileViewModel: vm.profile, specialDaysViewModel: vm.specialDays, moodViewModel: vm.mood, plansViewModel: vm.plans, jarViewModel: vm.jar, isActive: selectedTab == .home, onSignOut: onSignOut)
+                HomeView(viewModel: vm.home, quickNotesViewModel: vm.quickNotes, profileViewModel: vm.profile, specialDaysViewModel: vm.specialDays, moodViewModel: vm.mood, plansViewModel: vm.plans, foodViewModel: vm.food, jarViewModel: vm.jar, isActive: selectedTab == .home, onSignOut: onSignOut)
             }
 
             Tab(AppTab.games.title, systemImage: AppTab.games.systemImage, value: AppTab.games) {

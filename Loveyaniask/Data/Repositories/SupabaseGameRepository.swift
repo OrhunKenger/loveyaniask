@@ -91,6 +91,21 @@ nonisolated private struct TriviaParams: Encodable, Sendable {
     let p_count: Int
 }
 
+nonisolated private struct MatchParams: Encodable, Sendable {
+    let p_match: UUID
+}
+
+nonisolated struct EstimateQuestionRow: Decodable, Sendable {
+    let ord: Int
+    let category: String
+    let difficulty: Int
+    let question: String
+    let answer: Double
+    let unit: String
+    let explanation: String
+    let weird: Bool
+}
+
 nonisolated struct TriviaQuestionRow: Decodable, Sendable {
     let ord: Int
     let questionId: UUID
@@ -213,6 +228,33 @@ final class SupabaseGameRepository: GameRepository {
                         category: $0.category
                     )
                 }
+        }
+    }
+
+    func estimateQuestions(_ matchId: UUID, count: Int) async throws -> [EstimateQuestion] {
+        try await mapErrors {
+            let rows: [EstimateQuestionRow] = try await client
+                .rpc("estimate_questions_for_match", params: TriviaParams(p_match: matchId, p_count: count))
+                .execute()
+                .value
+            return rows
+                .sorted { $0.ord < $1.ord }
+                .map {
+                    EstimateQuestion(
+                        c: $0.category, d: $0.difficulty, q: $0.question, a: $0.answer,
+                        u: $0.unit, e: $0.explanation, w: $0.weird
+                    )
+                }
+        }
+    }
+
+    func sameWaveWord(_ matchId: UUID) async throws -> String {
+        try await mapErrors {
+            let word: String = try await client
+                .rpc("same_wave_word_for_match", params: MatchParams(p_match: matchId))
+                .execute()
+                .value
+            return word
         }
     }
 

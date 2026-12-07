@@ -16,6 +16,7 @@ struct HomeView: View {
     @State private var specialDaysViewModel: SpecialDaysViewModel
     @State private var moodViewModel: MoodViewModel
     @State private var plansViewModel: PlansViewModel
+    @State private var foodViewModel: FoodViewModel
     @State private var jarViewModel: JarViewModel
     /// Home sekmesi seçili mi? Canlı sayaç ve kalpler sadece görünürken çalışsın.
     var isActive: Bool = true
@@ -25,13 +26,14 @@ struct HomeView: View {
     @State private var showingProfile = false
     @State private var showingCycle = false
 
-    init(viewModel: HomeViewModel, quickNotesViewModel: QuickNotesViewModel, profileViewModel: ProfileViewModel, specialDaysViewModel: SpecialDaysViewModel, moodViewModel: MoodViewModel, plansViewModel: PlansViewModel, jarViewModel: JarViewModel, isActive: Bool = true, onSignOut: @escaping () -> Void = {}) {
+    init(viewModel: HomeViewModel, quickNotesViewModel: QuickNotesViewModel, profileViewModel: ProfileViewModel, specialDaysViewModel: SpecialDaysViewModel, moodViewModel: MoodViewModel, plansViewModel: PlansViewModel, foodViewModel: FoodViewModel, jarViewModel: JarViewModel, isActive: Bool = true, onSignOut: @escaping () -> Void = {}) {
         _viewModel = State(initialValue: viewModel)
         _quickNotesViewModel = State(initialValue: quickNotesViewModel)
         _profileViewModel = State(initialValue: profileViewModel)
         _specialDaysViewModel = State(initialValue: specialDaysViewModel)
         _moodViewModel = State(initialValue: moodViewModel)
         _plansViewModel = State(initialValue: plansViewModel)
+        _foodViewModel = State(initialValue: foodViewModel)
         _jarViewModel = State(initialValue: jarViewModel)
         self.isActive = isActive
         self.onSignOut = onSignOut
@@ -62,6 +64,9 @@ struct HomeView: View {
 
                     MoodHomeSection(viewModel: moodViewModel)
                         .enter(0.26)
+
+                    FoodHomeCard(viewModel: foodViewModel)
+                        .enter(0.33)
 
                     PlansSection(viewModel: plansViewModel)
                         .enter(0.4)
@@ -177,6 +182,7 @@ private struct CycleCard: View {
         specialDaysViewModel: dependencies.makeSpecialDaysViewModel(),
         moodViewModel: dependencies.makeMoodViewModel(currentUser: .orhun),
         plansViewModel: dependencies.makePlansViewModel(currentUser: .orhun),
+        foodViewModel: dependencies.makeFoodViewModel(currentUser: .orhun),
         jarViewModel: dependencies.makeJarViewModel(currentUser: .orhun)
     )
 }

@@ -297,6 +297,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Akış'ta bir an paylaşmak için kameraya ihtiyacımız var.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Ne yiyoruz için yakınındaki yeme içme yerlerini bulmak üzere konumuna bakılır.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Video çekerken ses kaydetmek için mikrofona ihtiyacımız var.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Akış'taki anları galerine kaydedebilmen için.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -335,6 +336,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Akış'ta bir an paylaşmak için kameraya ihtiyacımız var.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Ne yiyoruz için yakınındaki yeme içme yerlerini bulmak üzere konumuna bakılır.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Video çekerken ses kaydetmek için mikrofona ihtiyacımız var.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Akış'taki anları galerine kaydedebilmen için.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

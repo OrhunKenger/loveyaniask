@@ -31,7 +31,7 @@ const APNS_BUNDLE_ID = Deno.env.get("APNS_BUNDLE_ID") ?? "";
 const APNS_HOST = Deno.env.get("APNS_HOST") ?? "api.push.apple.com";
 
 const MEMBER_KEYS = new Set(["orhun", "sevval"]);
-const LINK_PATTERN = /^(library|place)\/[0-9a-fA-F-]{36}$/;
+const LINK_PATTERN = /^(library|place|food)\/[0-9a-fA-F-]{36}$/;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

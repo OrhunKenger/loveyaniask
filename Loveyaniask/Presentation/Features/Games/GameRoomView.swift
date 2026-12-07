@@ -270,14 +270,14 @@ private struct GameResultView: View {
     private var isCoop: Bool { game?.isCoop ?? false }
 
     private var title: String {
-        if isCoop { return "Beraber başardınız!" }
+        if isCoop { return match.score(of: me) > 0 ? "Beraber başardınız!" : "Bu sefer olmadı" }
         if match.winner == me { return "Kazandın!" }
         if match.winner == nil { return "Berabere" }
         return "Kaybettin"
     }
 
     private var emoji: String {
-        if isCoop { return "💞" }
+        if isCoop { return match.score(of: me) > 0 ? "💞" : "🌊" }
         if match.winner == me { return "🏆" }
         if match.winner == nil { return "🤝" }
         return "🥲"

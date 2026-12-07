@@ -171,6 +171,14 @@ final class GameSession {
         try await repository.triviaQuestions(match.id, count: count)
     }
 
+    func loadEstimateQuestions(count: Int) async throws -> [EstimateQuestion] {
+        try await repository.estimateQuestions(match.id, count: count)
+    }
+
+    func loadSameWaveWord() async throws -> String {
+        try await repository.sameWaveWord(match.id)
+    }
+
     /// Maçı bitir. İki telefon da çağırabilir; sunucuda ilk gelen yazılır.
     func finish(scores: [UserProfile: Int], winner: UserProfile?, details: [String: Double] = [:]) {
         guard phase == .playing, !isFinishing else { return }

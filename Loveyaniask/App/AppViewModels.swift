@@ -30,6 +30,8 @@ final class AppViewModels {
     let profile: ProfileViewModel
     let specialDays: SpecialDaysViewModel
     let plans: PlansViewModel
+    let food: FoodViewModel
+    let archive: ArchiveViewModel
     let jar: JarViewModel
     let mood: MoodViewModel
     let places: PlacesViewModel
@@ -42,6 +44,8 @@ final class AppViewModels {
         profile = dependencies.makeProfileViewModel(currentUser: currentUser)
         specialDays = dependencies.makeSpecialDaysViewModel()
         plans = dependencies.makePlansViewModel(currentUser: currentUser)
+        food = dependencies.makeFoodViewModel(currentUser: currentUser)
+        archive = dependencies.makeArchiveViewModel()
         jar = dependencies.makeJarViewModel(currentUser: currentUser)
         mood = dependencies.makeMoodViewModel(currentUser: currentUser)
         places = dependencies.makePlacesViewModel(currentUser: currentUser)

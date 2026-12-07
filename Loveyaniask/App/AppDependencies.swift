@@ -75,6 +75,21 @@ final class AppDependencies {
         )
     }
 
+    func makeArchiveViewModel() -> ArchiveViewModel {
+        ArchiveViewModel(
+            repository: SupabaseArchiveRepository(),
+            relationshipStart: UserDefaultsCoupleDataSource().loadStartDate()
+        )
+    }
+
+    func makeFoodViewModel(currentUser: UserProfile) -> FoodViewModel {
+        FoodViewModel(
+            currentUser: currentUser,
+            repository: SupabaseFoodRepository(),
+            pushSender: SupabasePushNotificationSender()
+        )
+    }
+
     func makePlansViewModel(currentUser: UserProfile) -> PlansViewModel {
         let repository = SupabasePlanRepository()
         let scheduler = LocalPlanReminderScheduler()

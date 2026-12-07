@@ -71,6 +71,10 @@ protocol GameRepository: AnyObject {
 
     /// Soru oyunları: maçın soruları (ilk çağrıda sunucu seçer, sonra hep aynı liste).
     func triviaQuestions(_ matchId: UUID, count: Int) async throws -> [TriviaQuestion]
+    /// Tahmin Ustası: maçın sayısal soruları (sunucu seçer, iki telefona aynı liste).
+    func estimateQuestions(_ matchId: UUID, count: Int) async throws -> [EstimateQuestion]
+    /// Aynı Dalga: maçın başlangıç kelimesi (sunucu seçer, iki telefona aynı kelime).
+    func sameWaveWord(_ matchId: UUID) async throws -> String
 }
 
 /// Canlı kanaldan geçen tek mesaj. Hamleler sıra numaralıdır (seq ≥ 1);
