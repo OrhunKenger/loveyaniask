@@ -7,6 +7,7 @@
 //  sunucu sonra onaylar.
 //
 
+import CoreLocation
 import Foundation
 import Observation
 
