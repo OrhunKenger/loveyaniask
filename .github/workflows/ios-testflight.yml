@@ -1,0 +1,115 @@
+# GitHub Actions — Loveyaniask iOS → TestFlight
+# codemagic.yaml'ın karşılığı. Sadece elle tetiklenir (Actions → Run workflow),
+# push'ta Codemagic ile aynı anda çalışmasın diye.
+#
+# Gerekli repo secret'ları:
+#   CERTIFICATE_PRIVATE_KEY   hesap geneli Apple Distribution private key'i (yeni sertifika ÜRETME)
+#   MAPBOX_DOWNLOADS_TOKEN    sk. ile başlayan Mapbox indirme token'ı
+#   SUPABASE_URL / SUPABASE_ANON_KEY
+#   ASC_KEY_ID / ASC_ISSUER_ID / ASC_PRIVATE_KEY   App Store Connect API anahtarı (.p8 içeriği)
+
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: true
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      BUNDLE_ID: com.loveyaniask.Loveyaniask
+      XCODE_PROJECT: Loveyaniask.xcodeproj
+      XCODE_SCHEME: Loveyaniask
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: En yeni Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Codemagic CLI araçları
+        run: pip3 install --break-system-packages codemagic-cli-tools
+
+      - name: Mapbox indirme token'ı
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+        run: |
+          set -e
+          printf 'machine api.mapbox.com\nlogin mapbox\npassword %s\n' "$MAPBOX_DOWNLOADS_TOKEN" > "$HOME/.netrc"
+          chmod 600 "$HOME/.netrc"
+
+      - name: Build numarasını ayarla
+        run: |
+          set -e
+          # TestFlight'taki en yüksek numaranın bir fazlası (Codemagic build'leriyle çakışmaz).
+          APP_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['id'])")
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_ID")
+          BUILD_NUMBER=$((LATEST + 1))
+          echo "Build numarası: $BUILD_NUMBER"
+          sed -i '' "s/CURRENT_PROJECT_VERSION = .*;/CURRENT_PROJECT_VERSION = $BUILD_NUMBER;/g" \
+            "$XCODE_PROJECT/project.pbxproj"
+
+      - name: Supabase ayarları
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -e
+          : "${SUPABASE_URL:?SUPABASE_URL tanımlı değil}"
+          : "${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY tanımlı değil}"
+          F="Loveyaniask/Data/Services/SupabaseConfig.swift"
+          sed -i '' "s|__SUPABASE_URL__|$SUPABASE_URL|; s|__SUPABASE_ANON_KEY__|$SUPABASE_ANON_KEY|" "$F"
+          if grep -q "__SUPABASE_" "$F"; then
+            echo "SupabaseConfig.swift doldurulamadı"; exit 1
+          fi
+
+      - name: İmzalama sertifikası + profil
+        run: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --certificate-key "@env:CERTIFICATE_PRIVATE_KEY" \
+            --create
+          keychain add-certificates
+          xcode-project use-profiles
+
+      - name: Swift paketlerini çöz
+        run: |
+          set -e
+          xcodebuild -resolvePackageDependencies \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME"
+
+      - name: Archive + IPA
+        run: |
+          set -e
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+
+      - name: Derleme logu
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-logs
+          path: /tmp/xcodebuild_logs/*.log
+          if-no-files-found: ignore
+
+      - name: TestFlight'a yükle
+        run: |
+          set -e
+          app-store-connect publish \
+            --path build/ios/ipa/*.ipa \
+            --testflight
