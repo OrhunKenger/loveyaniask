@@ -1,0 +1,59 @@
+# AuraFace yüz tanıma modelini Core ML'e çevirip Release'e koyar.
+# Elle tetiklenir (Actions → Run workflow). Uygulama modeli ilk kullanımda
+# Release'teki AuraFace.mlmodelc.aar dosyasından indirir.
+# Model: huggingface.co/fal/AuraFace-v1 (Apache-2.0).
+
+name: Face model
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      TAG: face-model-v1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Araçlar
+        run: pip install torch onnx onnxruntime onnx2torch coremltools pillow numpy
+
+      - name: AuraFace indir
+        run: |
+          set -e
+          mkdir -p work
+          curl -fL -o work/glintr100.onnx https://huggingface.co/fal/AuraFace-v1/resolve/main/glintr100.onnx
+          curl -fL -o work/LICENSE.md https://huggingface.co/fal/AuraFace-v1/resolve/main/LICENSE.md
+          shasum -a 256 work/glintr100.onnx
+
+      - name: Core ML'e çevir + doğrula
+        run: python tools/face-model/convert.py work/glintr100.onnx work/AuraFace.mlpackage
+
+      - name: Derle + paketle
+        run: |
+          set -e
+          mkdir -p work/compiled
+          xcrun coremlcompiler compile work/AuraFace.mlpackage work/compiled
+          aa archive -d work/compiled -subdir AuraFace.mlmodelc -o work/AuraFace.mlmodelc.aar -a lzfse
+          ls -la work/AuraFace.mlmodelc.aar
+          shasum -a 256 work/AuraFace.mlmodelc.aar | tee work/AuraFace.mlmodelc.aar.sha256
+
+      - name: Release'e koy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag
+          gh release create "$TAG" \
+            work/AuraFace.mlmodelc.aar work/AuraFace.mlmodelc.aar.sha256 work/LICENSE.md \
+            --title "Yüz tanıma modeli (AuraFace-v1, Core ML)" \
+            --notes "AuraFace-v1 (fal, Apache-2.0) Core ML'e çevrilmiş hâli. Kaynak: https://huggingface.co/fal/AuraFace-v1"
